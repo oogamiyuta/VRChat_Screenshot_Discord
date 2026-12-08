@@ -222,4 +222,7 @@
   <data name="10MBCompression" xml:space="preserve">
     <value>10MB圧縮</value>
   </data>
+  <data name="FileNotReadyMessage" xml:space="preserve">
+    <value>ファイルの書き込みが終わらなかったため送信をスキップしました</value>
+  </data>
 </root>
