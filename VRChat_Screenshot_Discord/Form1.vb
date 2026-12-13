@@ -11,6 +11,7 @@ Public Class Form1
     Private watcher As FileSystemWatcher
     Private httpClient As HttpClient = New HttpClient()
     Private currentLanguage As String = "ja" ' 言語の初期設定
+    Private ReadOnly processingFiles As New System.Collections.Concurrent.ConcurrentDictionary(Of String, Boolean)
     Private appDataPath As String = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VRChat_Screenshot_Discord")
     Private configFilePath As String = Path.Combine(appDataPath, "VRChat_Screenshot_Discord.dll.config")
     Private configMap As New ExeConfigurationFileMap() With {.ExeConfigFilename = configFilePath}
@@ -214,8 +215,19 @@ Public Class Form1
     End Function
 
     Private Async Sub OnNewImageCreated(sender As Object, e As FileSystemEventArgs)
+        ' 同じファイルへの Created イベントの重複発火による二重送信を防ぐ
+        If Not processingFiles.TryAdd(e.FullPath, True) Then
+            Return
+        End If
+
         ' 画像が追加された際にログファイルを確認し、ワールド名を抽出
         Try
+            ' 書き込み中ファイルを送らないよう、PNG の書き込み完了を待ってから処理する
+            If Not Await FileReadyWaiter.WaitForFileReadyAsync(e.FullPath) Then
+                InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("FileNotReadyMessage") & ": " & e.FullPath))
+                Return
+            End If
+
             Dim baseLogFolder As String = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData).Replace("Local", "LocalLow"), "VRChat", "VRChat")
 
             If Not Directory.Exists(baseLogFolder) Then
@@ -247,6 +259,9 @@ Public Class Form1
             End If
         Catch ex As Exception
             InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("ErrorOccurredMessage") & ": " & ex.Message))
+        Finally
+            Dim removedValue As Boolean
+            processingFiles.TryRemove(e.FullPath, removedValue)
         End Try
     End Sub
 

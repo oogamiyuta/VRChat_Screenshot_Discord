@@ -222,4 +222,7 @@
   <data name="10MBCompression" xml:space="preserve">
     <value>10MB 압축</value>
   </data>
+  <data name="FileNotReadyMessage" xml:space="preserve">
+    <value>파일 쓰기가 끝나지 않아 전송을 건너뛰었습니다</value>
+  </data>
 </root>
