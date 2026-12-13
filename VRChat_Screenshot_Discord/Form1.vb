@@ -315,6 +315,7 @@ Public Class Form1
         Label2.Text = GetLocalizedString("Label2")
         Button1.Text = GetLocalizedString("start")
         UpdateLinkButton.Text = GetLocalizedString("UpdateDownloadButtonText")
+        Compression.Text = GetLocalizedString("10MBCompression")
         TabControl1.TabPages(0).Text = GetLocalizedString("Page1")
         TabControl1.TabPages(1).Text = GetLocalizedString("Page2")
     End Sub
