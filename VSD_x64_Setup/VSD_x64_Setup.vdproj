@@ -105,10 +105,10 @@
                     "Name" = "8:Microsoft .NET Framework 4.7.2 (x86 および x64)"
                     "ProductCode" = "8:.NETFramework,Version=v4.7.2"
                     }
-                    "{EDC2488A-8267-493A-A98E-7D9C3B36CDF3}:Microsoft.NetCore.DesktopRuntime.8.0.x64"
+                    "{EDC2488A-8267-493A-A98E-7D9C3B36CDF3}:Microsoft.NetCore.DesktopRuntime.10.0.x64"
                     {
-                    "Name" = "8:.NET デスクトップ ランタイム 8.0.13 (x64)"
-                    "ProductCode" = "8:Microsoft.NetCore.DesktopRuntime.8.0.x64"
+                    "Name" = "8:.NET デスクトップ ランタイム 10.0 (x64)"
+                    "ProductCode" = "8:Microsoft.NetCore.DesktopRuntime.10.0.x64"
                     }
                 }
             }
@@ -869,7 +869,7 @@
             }
             "{5259A561-127C-4D43-A0A1-72F10C7B3BF8}:_5320848F468D43D2ABC8DF74A0D9BC81"
             {
-            "SourcePath" = "8:..\\VRChat_Screenshot_Discord\\obj\\Release\\net8.0-windows7.0\\apphost.exe"
+            "SourcePath" = "8:..\\VRChat_Screenshot_Discord\\obj\\Release\\net10.0-windows\\apphost.exe"
             "TargetName" = "8:"
             "Tag" = "8:"
             "Folder" = "8:_CE96666BDB1C46EA85D73948B52031A2"
