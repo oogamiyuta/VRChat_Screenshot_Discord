@@ -1,0 +1,68 @@
+# VSD (VRChat_Screenshot_Discord)
+
+[日本語](README.md) | [English](README.en.md) | [한국어](README.ko.md) | [简体中文](README.zh.md)
+
+A Windows tool that automatically sends your VRChat screenshots to Discord, together with the world name.
+
+![VSD](icon/icon.png)
+
+🎉 **Available on BOOTH!** 👉 [Get it on BOOTH](https://yuta-vtuber.booth.pm/items/6396052)
+📖 [Manual](https://docs.google.com/document/d/14dMVd8EGtMno6WoyTJy1ply1nl4FLZevTR6Idnh23lc/edit?usp=sharing)
+
+![Screenshot](https://github.com/user-attachments/assets/7e94485a-dd04-4f30-acf7-c8e89c5ede7a)
+![Screenshot](https://github.com/user-attachments/assets/e4ee12f8-608e-4654-a16a-7a472a32a164)
+
+## Features
+
+- Automatically sends new PNG files added to a watched folder (including subfolders) to a Discord webhook
+- Reads the world name from the VRChat log and attaches it as an embed with the capture time
+- Waits for the file write to finish before sending, so partially written screenshots are never posted
+- Register multiple destination webhooks and toggle each row on or off
+- Optional compression for images over 10MB (Discord size limit)
+- UI available in Japanese, English, Korean, and Chinese
+- Checks GitHub for the latest version on startup
+
+### Paid edition (Pro) features
+
+The paid edition adds burst grouping (several shots taken in quick succession combined into one post), a resend queue for failed sends, and destination presets you can save and switch between.
+
+## Requirements
+
+- Windows
+- .NET 10 Desktop Runtime (LTS)
+- VRChat (its log files are used to detect the world name)
+- A Discord server webhook URL
+
+Current version: 1.3.0.0
+
+## Installation
+
+1. Download from [BOOTH](https://yuta-vtuber.booth.pm/items/6396052) and extract the ZIP.
+2. If the .NET 10 Desktop Runtime is not installed, install it from Microsoft's official site.
+3. Run `VRChat_Screenshot_Discord.exe`.
+
+## Usage
+
+1. Create a webhook for the destination channel in Discord (Server Settings → Integrations → Webhooks → New Webhook → Copy URL).
+2. In VSD's "Webhook Settings" tab, register a server name and the webhook URL, and turn the row on.
+3. On the main tab, choose your VRChat screenshot folder.
+4. Press "Start Watching". From then on, every PNG added to that folder is sent to Discord.
+
+## FAQ / Troubleshooting
+
+**Q. Images are not being sent.**
+A. Make sure you pressed "Start Watching", the webhook URL is correct, and the destination row is on. If the world name cannot be detected (no VRChat log found), nothing is sent. Launch VRChat and enter a world once, then try again.
+
+**Q. Large images fail to send.**
+A. They may exceed Discord's file size limit. Turn on "10MB Compression" to compress oversized images before sending.
+
+**Q. Can I share my webhook URL?**
+A. No. Anyone who knows the URL can post to that channel. Keep it private, and recreate the webhook in Discord if it ever leaks.
+
+## License
+
+GPL-3.0 (see [LICENSE](LICENSE))
+
+## Disclaimer
+
+This is an unofficial community tool, not affiliated with VRChat Inc. or Discord Inc.

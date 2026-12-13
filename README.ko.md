@@ -1,0 +1,68 @@
+# VSD (VRChat_Screenshot_Discord)
+
+[日本語](README.md) | [English](README.en.md) | [한국어](README.ko.md) | [简体中文](README.zh.md)
+
+VRChat에서 찍은 스크린샷을 월드 이름과 함께 Discord로 자동 전송하는 Windows 도구입니다.
+
+![VSD](icon/icon.png)
+
+🎉 **BOOTH에서 배포 중!** 👉 [BOOTH 바로가기](https://yuta-vtuber.booth.pm/items/6396052)
+📖 [매뉴얼](https://docs.google.com/document/d/14dMVd8EGtMno6WoyTJy1ply1nl4FLZevTR6Idnh23lc/edit?usp=sharing)
+
+![스크린샷](https://github.com/user-attachments/assets/5729fc9b-1c1c-4d63-82a9-054650fd2dde)
+![스크린샷](https://github.com/user-attachments/assets/2a3f53b8-c193-43fd-98a4-b69a24b09280)
+
+## 기능
+
+- 지정한 폴더(하위 폴더 포함)에 새 PNG가 추가되면 Discord Webhook으로 자동 전송
+- VRChat 로그에서 월드 이름을 가져와 촬영 일시와 함께 Embed로 첨부
+- 촬영 직후 아직 기록 중인 파일을 보내지 않도록, 기록 완료를 기다렸다가 전송
+- 전송 대상 Webhook을 여러 개 등록하고 행마다 ON/OFF 전환 가능
+- 10MB를 초과하는 이미지 압축 옵션(Discord 상한 대책)
+- UI 언어는 일본어·영어·한국어·중국어 지원
+- 시작 시 GitHub에서 최신 버전을 확인해 알림
+
+### 유료판(Pro) 기능
+
+유료판에서는 짧은 시간에 찍은 연속 촬영을 하나의 게시물로 묶어 전송하는 기능, 전송 실패 시 재전송 큐, 전송 대상 프리셋 저장·전환 기능을 사용할 수 있습니다.
+
+## 동작 환경
+
+- Windows
+- .NET 10 데스크톱 런타임(LTS)
+- VRChat(월드 이름 취득을 위해 VRChat 로그가 존재해야 함)
+- Discord 서버의 Webhook URL
+
+현재 버전은 1.3.0.0입니다.
+
+## 설치
+
+1. [BOOTH](https://yuta-vtuber.booth.pm/items/6396052)에서 다운로드하여 ZIP 압축을 풉니다.
+2. .NET 10 데스크톱 런타임이 없으면 Microsoft 공식 사이트에서 설치합니다.
+3. `VRChat_Screenshot_Discord.exe`를 실행합니다.
+
+## 사용법
+
+1. Discord에서 전송 대상 채널의 Webhook을 만듭니다(서버 설정 → 연동 → 웹후크 → 새 웹후크 → URL 복사).
+2. VSD의 「Webhook 설정」 탭에 서버 이름과 Webhook URL을 등록하고 ON으로 합니다.
+3. 메인 탭에서 VRChat 스크린샷 저장 폴더를 지정합니다.
+4. 「감시 시작」을 누릅니다. 이후 그 폴더에 PNG가 추가될 때마다 Discord로 전송됩니다.
+
+## FAQ·문제 해결
+
+**Q. 이미지가 전송되지 않습니다.**
+A. 「감시 시작」을 눌렀는지, Webhook URL이 올바른지, 전송 대상 행이 ON인지 확인하세요. 월드 이름을 취득할 수 없는 경우(VRChat 로그를 찾을 수 없는 경우)에는 전송되지 않습니다. VRChat을 한 번 실행해 월드에 들어간 뒤 다시 시도하세요.
+
+**Q. 큰 이미지가 전송되지 않습니다.**
+A. Discord 파일 크기 상한에 걸릴 수 있습니다. 「10MB 압축」을 ON으로 하면 상한을 초과하는 이미지를 압축해 전송합니다.
+
+**Q. Webhook URL을 공개해도 되나요?**
+A. 아니요. Webhook URL을 아는 사람은 누구나 그 채널에 게시할 수 있습니다. URL을 타인에게 알리지 말고, 유출된 경우 Discord에서 Webhook을 다시 만드세요.
+
+## 라이선스
+
+GPL-3.0([LICENSE](LICENSE) 참조)
+
+## 면책
+
+본 도구는 VRChat Inc. 및 Discord Inc.와 무관한 비공식 커뮤니티 도구입니다.

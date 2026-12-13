@@ -1,0 +1,68 @@
+# VSD (VRChat_Screenshot_Discord)
+
+[日本語](README.md) | [English](README.en.md) | [한국어](README.ko.md) | [简体中文](README.zh.md)
+
+一款 Windows 工具，可将您在 VRChat 中拍摄的截图连同世界名称自动发送到 Discord。
+
+![VSD](icon/icon.png)
+
+🎉 **正在 BOOTH 上发布！** 👉 [前往 BOOTH](https://yuta-vtuber.booth.pm/items/6396052)
+📖 [使用手册](https://docs.google.com/document/d/14dMVd8EGtMno6WoyTJy1ply1nl4FLZevTR6Idnh23lc/edit?usp=sharing)
+
+![截图](https://github.com/user-attachments/assets/af70a0d6-6bd8-4477-8e12-af8160cae58d)
+![截图](https://github.com/user-attachments/assets/c3486a95-42d3-4ef9-97ae-9eba0f103329)
+
+## 功能
+
+- 当指定文件夹（含子文件夹）中新增 PNG 时，自动通过 Discord Webhook 发送
+- 从 VRChat 日志中获取世界名称，并与拍摄时间一起以 Embed 形式附上
+- 等待文件写入完成后再发送，不会发送拍摄后仍在写入中的文件
+- 可注册多个发送目标 Webhook，并逐行开关 ON/OFF
+- 超过 10MB 的图片压缩选项（应对 Discord 上限）
+- 界面语言支持日语、英语、韩语、中文
+- 启动时检查 GitHub 上的最新版本并通知
+
+### 付费版（Pro）功能
+
+付费版可将短时间内连续拍摄的照片合并为一条帖子发送，并提供发送失败时的重发队列，以及发送目标预设的保存与切换。
+
+## 运行环境
+
+- Windows
+- .NET 10 桌面运行时（LTS）
+- VRChat（需要存在 VRChat 日志以获取世界名称）
+- Discord 服务器的 Webhook URL
+
+当前版本为 1.3.0.0。
+
+## 安装
+
+1. 从 [BOOTH](https://yuta-vtuber.booth.pm/items/6396052) 下载并解压 ZIP。
+2. 如果未安装 .NET 10 桌面运行时，请从 Microsoft 官方网站安装。
+3. 运行 `VRChat_Screenshot_Discord.exe`。
+
+## 使用方法
+
+1. 在 Discord 中为目标频道创建 Webhook（服务器设置 → 整合 → Webhook → 新建 Webhook → 复制 URL）。
+2. 在 VSD 的「Webhook 设置」选项卡中注册服务器名称和 Webhook URL，并将其打开。
+3. 在主选项卡中指定 VRChat 截图保存文件夹。
+4. 点击「开始监视」。之后，该文件夹中每新增一张 PNG，都会发送到 Discord。
+
+## 常见问题与故障排除
+
+**Q. 图片没有发送。**
+A. 请确认已点击「开始监视」、Webhook URL 正确、发送目标行处于 ON 状态。如果无法获取世界名称（找不到 VRChat 日志），将不会发送。请先启动 VRChat 并进入一个世界后再试。
+
+**Q. 大图片发送失败。**
+A. 可能超过了 Discord 的文件大小上限。打开「10MB 压缩」后，超过上限的图片会压缩后再发送。
+
+**Q. 可以公开 Webhook URL 吗？**
+A. 不可以。任何知道该 URL 的人都可以向该频道发帖。请勿将 URL 告诉他人；如已泄露，请在 Discord 中重新创建 Webhook。
+
+## 许可证
+
+GPL-3.0（见 [LICENSE](LICENSE)）
+
+## 免责声明
+
+本工具是与 VRChat Inc. 和 Discord Inc. 无关的非官方社区工具。
