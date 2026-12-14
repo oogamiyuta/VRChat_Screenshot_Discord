@@ -1,5 +1,11 @@
 # VSD (VRChat_Screenshot_Discord)
 
+[![Latest Release](https://img.shields.io/github/v/release/oogamiyuta/VRChat_Screenshot_Discord?label=release)](https://github.com/oogamiyuta/VRChat_Screenshot_Discord/releases)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![.NET 10](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg)](https://dotnet.microsoft.com/)
+[![BOOTH](https://img.shields.io/badge/BOOTH-%E7%84%A1%E6%96%99%E7%89%88%E3%81%82%E3%82%8A%20%2F%20Pro%20500%E5%86%86-fc4d50.svg)](https://booth.pm/ja/items/6396052)
+
+
 [日本語](README.md) | [English](README.en.md) | [한국어](README.ko.md) | [简体中文](README.zh.md)
 
 A Windows tool that automatically sends your VRChat screenshots to Discord, together with the world name.

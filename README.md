@@ -1,18 +1,25 @@
 # VSD (VRChat_Screenshot_Discord)
 
+[![Latest Release](https://img.shields.io/github/v/release/oogamiyuta/VRChat_Screenshot_Discord?label=release)](https://github.com/oogamiyuta/VRChat_Screenshot_Discord/releases)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![.NET 10](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg)](https://dotnet.microsoft.com/)
+[![BOOTH](https://img.shields.io/badge/BOOTH-%E7%84%A1%E6%96%99%E7%89%88%E3%81%82%E3%82%8A%20%2F%20Pro%20500%E5%86%86-fc4d50.svg)](https://booth.pm/ja/items/6396052)
+
+
 [日本語](README.md) | [English](README.en.md) | [한국어](README.ko.md) | [简体中文](README.zh.md)
 
 VRChatで撮ったスクリーンショットを、ワールド名と一緒にDiscordへ自動送信するWindowsツールです。
 
 有料版Pro (連写まとめ送信・再送キュー・複数Webhook切り替え) はBOOTHで500円で販売中です: https://booth.pm/ja/items/6396052
 
-![VSD](icon/icon.png)
+![VSD](docs/images/booth-main.png)
+
+![画面 (日本語)](docs/images/screenshot-ja.png)
+![有料版Pro画面](docs/images/screenshot-pro-ja.png)
 
 🎉 **BOOTHにて配布中！** 👉 [BOOTHはこちら](https://yuta-vtuber.booth.pm/items/6396052)
 📖 [マニュアルはこちら](https://docs.google.com/document/d/14dMVd8EGtMno6WoyTJy1ply1nl4FLZevTR6Idnh23lc/edit?usp=sharing)
 
-![スクリーンショット](https://github.com/user-attachments/assets/136fb0f8-23fa-4950-9edd-875f985ee093)
-![スクリーンショット](https://github.com/user-attachments/assets/cfee5079-bae5-46fa-9449-784990df9a8f)
 
 ## 機能
 
