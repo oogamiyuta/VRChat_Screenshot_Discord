@@ -16,42 +16,54 @@ Public Class Form1
     Private configFilePath As String = Path.Combine(appDataPath, "VRChat_Screenshot_Discord.dll.config")
     Private configMap As New ExeConfigurationFileMap() With {.ExeConfigFilename = configFilePath}
     Private config As Configuration = ConfigurationManager.OpenMappedExeConfiguration(configMap, ConfigurationUserLevel.None)
+    Private isInitializing As Boolean = True
+    Private isAdjustingLayout As Boolean = False
+    Private hasUserResizedWidth As Boolean = False
+    Private baseFormWidth As Integer = 0
+    Private latestGitHubVersion As String = String.Empty
 
     Private Sub Form1_Load(sender As Object, e As EventArgs) Handles MyBase.Load
-        ' AppDataフォルダの作成
-        If Not Directory.Exists(appDataPath) Then
-            Directory.CreateDirectory(appDataPath)
-        End If
+        isInitializing = True
+        Try
+            baseFormWidth = Me.Width
 
-        ' 言語設定を読み込み
-        currentLanguage = LoadLanguageSelection()
-        If String.IsNullOrEmpty(currentLanguage) Then
-            currentLanguage = "ja" ' デフォルト値
-        End If
+            ' AppDataフォルダの作成
+            If Not Directory.Exists(appDataPath) Then
+                Directory.CreateDirectory(appDataPath)
+            End If
 
-        ' 設定値の読み込み
-        TextBox1.Text = config.AppSettings.Settings("FolderPath")?.Value
-        Dim compressionSetting As String = config.AppSettings.Settings("Compression")?.Value
-        If String.IsNullOrEmpty(compressionSetting) Then
-            Compression.Checked = True ' デフォルトでON
-        Else
-            Compression.Checked = Convert.ToBoolean(compressionSetting)
-        End If
+            ' 言語設定を読み込み
+            currentLanguage = LoadLanguageSelection()
+            If String.IsNullOrEmpty(currentLanguage) Then
+                currentLanguage = "ja" ' デフォルト値
+            End If
 
-        ' 言語リストをComboBoxに追加
-        LoadLanguages()
+            ' 設定値の読み込み
+            TextBox1.Text = config.AppSettings.Settings("FolderPath")?.Value
+            Dim compressionSetting As String = config.AppSettings.Settings("Compression")?.Value
+            If String.IsNullOrEmpty(compressionSetting) Then
+                Compression.Checked = True ' デフォルトでON
+            Else
+                Compression.Checked = Convert.ToBoolean(compressionSetting)
+            End If
 
-        ' UIを初期化
-        UpdateUIForLanguage()
+            ' リンクボタンの初期化
+            InitializeUpdateLinkButton()
 
-        ' リンクボタンの初期化
-        InitializeUpdateLinkButton()
+            ' 言語リストをComboBoxに追加
+            LoadLanguages()
+
+            ' DataGridViewの内容をロード
+            LoadDataGridView()
+
+            ' UIを初期化（テキストおよび動的レイアウト最適化）
+            UpdateUIForLanguage()
+        Finally
+            isInitializing = False
+        End Try
 
         ' GitHubのバージョンチェック
         CheckGitHubVersion()
-
-        ' DataGridViewの内容をロード
-        LoadDataGridView()
     End Sub
 
     Private Sub LoadLanguages()
@@ -127,10 +139,12 @@ Public Class Form1
             Dim latestVersion As String = Await GetLatestGitHubVersionAsync()
 
             latestVersion = latestVersion.Replace("Ver.", "").Trim()
+            latestGitHubVersion = latestVersion
 
             If Not String.IsNullOrEmpty(latestVersion) AndAlso currentVersion <> latestVersion Then
-                Me.Text = GetLocalizedString("AppTitleWithUpdate").Replace("{currentVersion}", currentVersion).Replace("{latestVersion}", latestVersion)
+                UpdateFormTitle()
                 UpdateLinkButton.Visible = True
+                OptimizeLayoutForCurrentLanguage()
 
                 Dim message As String = String.Format(
                     GetLocalizedString("UpdateAvailableMessage").Replace("{currentVersion}", currentVersion).Replace("{latestVersion}", latestVersion) &
@@ -147,8 +161,9 @@ Public Class Form1
                     OpenUpdateLink(Nothing, Nothing)
                 End If
             Else
-                Me.Text = GetLocalizedString("AppTitle").Replace("{currentVersion}", currentVersion)
+                UpdateFormTitle()
                 UpdateLinkButton.Visible = False
+                OptimizeLayoutForCurrentLanguage()
             End If
         Catch ex As Exception
             InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("GitHubVersionCheckError") & ": " & ex.Message))
@@ -202,7 +217,9 @@ Public Class Form1
 
     Private Async Function GetLatestGitHubVersionAsync() As Task(Of String)
         Dim url As String = "https://api.github.com/repos/oogamiyuta/VRChat_Screenshot_Discord/releases/latest"
-        httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("MyApp")
+        If httpClient.DefaultRequestHeaders.UserAgent.Count = 0 Then
+            httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("MyApp")
+        End If
         Dim response = Await httpClient.GetStringAsync(url)
         Dim jsonResponse = JsonConvert.DeserializeObject(Of Dictionary(Of String, Object))(response)
 
@@ -282,6 +299,10 @@ Public Class Form1
     End Function
 
     Private Async Sub ComboBoxLanguage_SelectedIndexChanged(sender As Object, e As EventArgs) Handles ComboBoxLanguage.SelectedIndexChanged
+        If isInitializing Then
+            Return
+        End If
+
         ' インデックスで言語を判定
         Select Case ComboBoxLanguage.SelectedIndex
             Case 0 : currentLanguage = "ja"
@@ -293,31 +314,228 @@ Public Class Form1
 
         SaveLanguageSelection(currentLanguage)
         UpdateUIForLanguage()
-        ' フォームタイトル（Me.Text）も更新
-        Dim currentVersion As String = GetCurrentVersion()
-        Dim latestVersion As String = Await GetLatestGitHubVersionAsync()
-        latestVersion = latestVersion.Replace("Ver.", "").Trim()
-        DataGridView1.Columns("onoff").HeaderText = GetLocalizedString("onoff")
-        DataGridView1.Columns("servername").HeaderText = GetLocalizedString("servername")
-        Compression.Text = GetLocalizedString("10MBCompression")
 
-        If currentVersion <> latestVersion Then
-            ' 更新がある場合
-            Me.Text = GetLocalizedString("AppTitleWithUpdate").Replace("{currentVersion}", currentVersion).Replace("{latestVersion}", latestVersion)
-        Else
-            ' 更新がない場合
-            Me.Text = GetLocalizedString("AppTitle").Replace("{currentVersion}", currentVersion)
+        ' 最新バージョン情報が未取得の場合のみ非同期で再取得を試みる
+        If String.IsNullOrEmpty(latestGitHubVersion) Then
+            Try
+                Dim latestVersion As String = Await GetLatestGitHubVersionAsync()
+                latestGitHubVersion = latestVersion.Replace("Ver.", "").Trim()
+                Dim currentVersion As String = NormalizeVersion(GetCurrentVersion())
+                UpdateLinkButton.Visible = Not String.IsNullOrEmpty(latestGitHubVersion) AndAlso currentVersion <> latestGitHubVersion
+                UpdateFormTitle()
+                OptimizeLayoutForCurrentLanguage()
+            Catch
+                ' オフライン時などは現在の表示を維持
+            End Try
         End If
     End Sub
 
     Private Sub UpdateUIForLanguage()
-        Label1.Text = GetLocalizedString("Language")
-        Label2.Text = GetLocalizedString("Label2")
-        Button1.Text = GetLocalizedString("start")
-        UpdateLinkButton.Text = GetLocalizedString("UpdateDownloadButtonText")
-        Compression.Text = GetLocalizedString("10MBCompression")
-        TabControl1.TabPages(0).Text = GetLocalizedString("Page1")
-        TabControl1.TabPages(1).Text = GetLocalizedString("Page2")
+        SuspendFormLayouts()
+        Try
+            Label1.Text = GetLocalizedString("Language")
+            Label2.Text = GetLocalizedString("Label2")
+            Button1.Text = GetLocalizedString("start")
+            UpdateLinkButton.Text = GetLocalizedString("UpdateDownloadButtonText")
+            Compression.Text = GetLocalizedString("10MBCompression")
+            TabControl1.TabPages(0).Text = GetLocalizedString("Page1")
+            TabControl1.TabPages(1).Text = GetLocalizedString("Page2")
+            UpdateDataGridViewLanguage()
+            UpdateFormTitle()
+        Finally
+            ResumeFormLayouts()
+        End Try
+
+        OptimizeLayoutForCurrentLanguage()
+    End Sub
+
+    Private Sub UpdateFormTitle()
+        Dim currentVersion As String = NormalizeVersion(GetCurrentVersion())
+        If Not String.IsNullOrEmpty(latestGitHubVersion) AndAlso currentVersion <> latestGitHubVersion Then
+            Me.Text = GetLocalizedString("AppTitleWithUpdate").Replace("{currentVersion}", currentVersion).Replace("{latestVersion}", latestGitHubVersion)
+        Else
+            Me.Text = GetLocalizedString("AppTitle").Replace("{currentVersion}", currentVersion)
+        End If
+    End Sub
+
+    Private Sub UpdateDataGridViewLanguage()
+        If DataGridView1.Columns.Count = 0 Then
+            Return
+        End If
+
+        DataGridView1.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False
+
+        If DataGridView1.Columns.Contains("onoff") Then
+            DataGridView1.Columns("onoff").HeaderText = GetLocalizedString("onoff")
+            DataGridView1.Columns("onoff").AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells
+        End If
+        If DataGridView1.Columns.Contains("servername") Then
+            DataGridView1.Columns("servername").HeaderText = GetLocalizedString("servername")
+            DataGridView1.Columns("servername").AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells
+        End If
+        If DataGridView1.Columns.Contains("WebHookURL") Then
+            DataGridView1.Columns("WebHookURL").AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill
+        End If
+
+        If DataGridView1.IsHandleCreated Then
+            DataGridView1.AutoResizeColumnHeadersHeight()
+        End If
+        DataGridView1.PerformLayout()
+    End Sub
+
+    Private Sub UpdateLanguageComboBoxWidth()
+        Dim maxItemWidth As Integer = 0
+        For Each item As Object In ComboBoxLanguage.Items
+            Dim itemText As String = If(item?.ToString(), String.Empty)
+            Dim measured As Size = TextRenderer.MeasureText(itemText, ComboBoxLanguage.Font)
+            If measured.Width > maxItemWidth Then
+                maxItemWidth = measured.Width
+            End If
+        Next
+
+        Dim extraWidth As Integer = SystemInformation.VerticalScrollBarWidth + LogicalToDeviceUnits(20)
+        Dim optimalWidth As Integer = Math.Max(LogicalToDeviceUnits(90), maxItemWidth + extraWidth)
+        ComboBoxLanguage.Width = optimalWidth
+        ComboBoxLanguage.DropDownWidth = optimalWidth
+    End Sub
+
+    Private Sub OptimizeLayoutForCurrentLanguage()
+        If IsDisposed Then
+            Return
+        End If
+
+        SuspendFormLayouts()
+        Try
+            ' コンボボックス幅を全言語項目に合わせて最適化
+            UpdateLanguageComboBoxWidth()
+
+            ' ボタンの余白・最小サイズを現在のフォントとDPIに合わせて最適化
+            Dim controlHeight As Integer = Math.Max(Math.Max(TextBox1.Height, ComboBoxLanguage.Height), LogicalToDeviceUnits(24))
+            Button1.Padding = New Padding(LogicalToDeviceUnits(10), 0, LogicalToDeviceUnits(10), 0)
+            Button1.MinimumSize = New Size(LogicalToDeviceUnits(96), controlHeight)
+
+            UpdateLinkButton.Padding = New Padding(LogicalToDeviceUnits(8), 0, LogicalToDeviceUnits(8), 0)
+            UpdateLinkButton.MinimumSize = New Size(LogicalToDeviceUnits(90), controlHeight)
+        Finally
+            ResumeFormLayouts()
+        End Try
+
+        ' 各行・タブで文字切れや重なりが起きない必要最小幅を算出
+        Dim compressionPref As Size = Compression.GetPreferredSize(Size.Empty)
+        Dim label1Pref As Size = Label1.GetPreferredSize(Size.Empty)
+        Dim updateBtnPref As Size = If(UpdateLinkButton.Visible, UpdateLinkButton.GetPreferredSize(Size.Empty), Size.Empty)
+        Dim headerMinGap As Integer = LogicalToDeviceUnits(12)
+
+        Dim requiredHeaderWidth As Integer =
+            compressionPref.Width + Compression.Margin.Horizontal +
+            headerMinGap +
+            label1Pref.Width + Label1.Margin.Horizontal +
+            ComboBoxLanguage.Width + ComboBoxLanguage.Margin.Horizontal +
+            If(UpdateLinkButton.Visible, updateBtnPref.Width + UpdateLinkButton.Margin.Horizontal, 0)
+
+        Dim label2Pref As Size = Label2.GetPreferredSize(Size.Empty)
+        Dim requiredLabel2Width As Integer = label2Pref.Width + Label2.Margin.Horizontal
+
+        Dim button1Pref As Size = Button1.GetPreferredSize(Size.Empty)
+        Dim minTextBoxWidth As Integer = LogicalToDeviceUnits(260)
+        Dim requiredPathWidth As Integer = minTextBoxWidth + TextBox1.Margin.Horizontal + button1Pref.Width + Button1.Margin.Horizontal
+
+        Dim requiredGridWidth As Integer = 0
+        If DataGridView1.Columns.Count >= 3 Then
+            Dim headerFont As Font = If(DataGridView1.ColumnHeadersDefaultCellStyle.Font, DataGridView1.Font)
+            Dim onoffHeaderWidth As Integer = TextRenderer.MeasureText(DataGridView1.Columns("onoff").HeaderText, headerFont).Width + LogicalToDeviceUnits(28)
+            Dim serverHeaderWidth As Integer = TextRenderer.MeasureText(DataGridView1.Columns("servername").HeaderText, headerFont).Width + LogicalToDeviceUnits(28)
+            Dim webhookMinWidth As Integer = LogicalToDeviceUnits(200)
+            Dim rowHeaderWidth As Integer = If(DataGridView1.RowHeadersVisible, DataGridView1.RowHeadersWidth, 0)
+            requiredGridWidth = rowHeaderWidth + onoffHeaderWidth + serverHeaderWidth + webhookMinWidth + SystemInformation.VerticalScrollBarWidth
+        End If
+
+        Dim tabsRequiredWidth As Integer =
+            TextRenderer.MeasureText(TabControl1.TabPages(0).Text, TabControl1.Font).Width +
+            TextRenderer.MeasureText(TabControl1.TabPages(1).Text, TabControl1.Font).Width +
+            LogicalToDeviceUnits(64)
+
+        Dim requiredInnerWidth As Integer = Math.Max(
+            Math.Max(requiredHeaderWidth, requiredLabel2Width),
+            Math.Max(requiredPathWidth, Math.Max(requiredGridWidth, tabsRequiredWidth)))
+
+        Dim tabBorderHorizontal As Integer = If(TabPage1.ClientSize.Width > 0 AndAlso TabControl1.Width > TabPage1.ClientSize.Width,
+                                                TabControl1.Width - TabPage1.ClientSize.Width,
+                                                LogicalToDeviceUnits(8))
+        Dim frameHorizontal As Integer = Math.Max(0, Me.Width - Me.ClientSize.Width)
+        Dim requiredFormWidth As Integer = requiredInnerWidth + TabPage1.Padding.Horizontal + tabBorderHorizontal + frameHorizontal + LogicalToDeviceUnits(4)
+
+        ' 必要最小高さを算出
+        Dim headerRowHeight As Integer = Math.Max(headerLayout.GetPreferredSize(Size.Empty).Height,
+                                                  Math.Max(ComboBoxLanguage.Height, If(UpdateLinkButton.Visible, updateBtnPref.Height, 0)) + LogicalToDeviceUnits(4))
+        Dim label2RowHeight As Integer = label2Pref.Height + Label2.Margin.Vertical
+        Dim pathRowHeight As Integer = Math.Max(pathLayout.GetPreferredSize(Size.Empty).Height,
+                                                Math.Max(TextBox1.Height, button1Pref.Height) + LogicalToDeviceUnits(4))
+        Dim minListBoxHeight As Integer = LogicalToDeviceUnits(120)
+        Dim tabBorderVertical As Integer = If(TabPage1.ClientSize.Height > 0 AndAlso TabControl1.Height > TabPage1.ClientSize.Height,
+                                              TabControl1.Height - TabPage1.ClientSize.Height,
+                                              LogicalToDeviceUnits(28))
+        Dim frameVertical As Integer = Math.Max(0, Me.Height - Me.ClientSize.Height)
+        Dim requiredFormHeight As Integer = headerRowHeight + label2RowHeight + pathRowHeight + minListBoxHeight + ListBox1.Margin.Vertical + TabPage1.Padding.Vertical + tabBorderVertical + frameVertical
+
+        Dim workingArea As Rectangle = Screen.FromControl(Me).WorkingArea
+        Dim minWidth As Integer = Math.Min(Math.Max(requiredFormWidth, LogicalToDeviceUnits(660)), workingArea.Width)
+        Dim minHeight As Integer = Math.Min(Math.Max(requiredFormHeight, LogicalToDeviceUnits(340)), workingArea.Height)
+
+        isAdjustingLayout = True
+        Try
+            Me.MinimumSize = New Size(minWidth, minHeight)
+
+            If Me.WindowState = FormWindowState.Normal Then
+                If Not hasUserResizedWidth Then
+                    Dim targetWidth As Integer = Math.Min(Math.Max(baseFormWidth, minWidth), workingArea.Width)
+                    If Me.Width <> targetWidth Then
+                        Me.Width = targetWidth
+                    End If
+                ElseIf Me.Width < minWidth Then
+                    Me.Width = minWidth
+                End If
+            End If
+        Finally
+            isAdjustingLayout = False
+        End Try
+
+        headerLayout.PerformLayout()
+        pathLayout.PerformLayout()
+        rootLayout.PerformLayout()
+        Me.PerformLayout()
+    End Sub
+
+    Private Sub SuspendFormLayouts()
+        Me.SuspendLayout()
+        TabControl1.SuspendLayout()
+        TabPage1.SuspendLayout()
+        rootLayout.SuspendLayout()
+        headerLayout.SuspendLayout()
+        pathLayout.SuspendLayout()
+    End Sub
+
+    Private Sub ResumeFormLayouts()
+        pathLayout.ResumeLayout(True)
+        headerLayout.ResumeLayout(True)
+        rootLayout.ResumeLayout(True)
+        TabPage1.ResumeLayout(True)
+        TabControl1.ResumeLayout(True)
+        Me.ResumeLayout(True)
+    End Sub
+
+    Protected Overrides Sub OnResizeEnd(e As EventArgs)
+        MyBase.OnResizeEnd(e)
+        If Not isInitializing AndAlso Not isAdjustingLayout AndAlso Me.WindowState = FormWindowState.Normal Then
+            hasUserResizedWidth = True
+        End If
+    End Sub
+
+    Protected Overrides Sub OnDpiChanged(e As DpiChangedEventArgs)
+        MyBase.OnDpiChanged(e)
+        If Not isInitializing Then
+            OptimizeLayoutForCurrentLanguage()
+        End If
     End Sub
 
     Private Function ExtractWorldNameFromLog(logFilePath As String) As String
@@ -489,12 +707,7 @@ Public Class Form1
         End If
 
         DataGridView1.DataSource = dataTable
-
-        DataGridView1.Columns("onoff").HeaderText = GetLocalizedString("onoff")
-        DataGridView1.Columns("servername").HeaderText = GetLocalizedString("servername")
-        DataGridView1.Columns(0).AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells
-        DataGridView1.Columns(1).AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells
-        DataGridView1.Columns(2).AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill
+        UpdateDataGridViewLanguage()
     End Sub
 
 
@@ -535,6 +748,9 @@ Public Class Form1
     End Sub
 
     Private Sub Compression_CheckedChanged(sender As Object, e As EventArgs) Handles Compression.CheckedChanged
+        If isInitializing Then
+            Return
+        End If
         SaveSettings("Compression", Compression.Checked.ToString())
     End Sub
 End Class

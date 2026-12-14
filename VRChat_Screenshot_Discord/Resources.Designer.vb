@@ -22,7 +22,7 @@ Namespace My.Resources
     '''<summary>
     '''  ローカライズされた文字列などを検索するための、厳密に型指定されたリソース クラスです。
     '''</summary>
-    <Global.System.CodeDom.Compiler.GeneratedCodeAttribute("System.Resources.Tools.StronglyTypedResourceBuilder", "17.0.0.0"),  _
+    <Global.System.CodeDom.Compiler.GeneratedCodeAttribute("System.Resources.Tools.StronglyTypedResourceBuilder", "18.0.0.0"),  _
      Global.System.Diagnostics.DebuggerNonUserCodeAttribute(),  _
      Global.System.Runtime.CompilerServices.CompilerGeneratedAttribute()>  _
     Friend Class Resources
@@ -133,6 +133,15 @@ Namespace My.Resources
         Friend Shared ReadOnly Property ErrorOccurredMessage() As String
             Get
                 Return ResourceManager.GetString("ErrorOccurredMessage", resourceCulture)
+            End Get
+        End Property
+        
+        '''<summary>
+        '''  ファイルの書き込みが終わらなかったため送信をスキップしました に類似しているローカライズされた文字列を検索します。
+        '''</summary>
+        Friend Shared ReadOnly Property FileNotReadyMessage() As String
+            Get
+                Return ResourceManager.GetString("FileNotReadyMessage", resourceCulture)
             End Get
         End Property
         
