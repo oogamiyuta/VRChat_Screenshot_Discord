@@ -891,7 +891,7 @@
             "OutputGroupCanonicalName" = "8:PublishItems"
             "OutputProjectGuid" = "8:{47CB0AAB-B34E-4B18-B4B7-63091F4B50C1}"
             "ShowKeyOutput" = "11:TRUE"
-            "PublishProfilePath" = "8:My Project\\PublishProfiles\\win-x86.pubxml"
+            "PublishProfilePath" = "8:My Project\\PublishProfiles\\win-x64.pubxml"
                 "ExcludeFilters"
                 {
                 }
