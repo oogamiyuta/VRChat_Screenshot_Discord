@@ -9,7 +9,7 @@ Imports Newtonsoft.Json
 
 Public Class Form1
     Private watcher As FileSystemWatcher
-    Private httpClient As HttpClient = New HttpClient()
+    Private httpClient As HttpClient = DiscordHttpClientFactory.CreateClient()
     Private currentLanguage As String = "ja" ' 言語の初期設定
     Private ReadOnly processingFiles As New System.Collections.Concurrent.ConcurrentDictionary(Of String, Boolean)
     Private appDataPath As String = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VRChat_Screenshot_Discord")
