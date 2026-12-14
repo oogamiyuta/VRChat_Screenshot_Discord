@@ -14,9 +14,11 @@ Imports Polly.Timeout
 '''
 ''' 二重投稿対策(非冪等 POST の設計判断):
 ''' Webhook POST は、送信が成功したのに応答だけ失われると、再送で二重投稿になる。
-''' そのため自動リトライは「サーバーへ届いていない、またはサーバーが明示的に
-''' 失敗を返した」ことが確実な場合だけに限定する。
-'''   - 応答あり: 429(Retry-After を尊重)/ 408 / 5xx のみリトライ
+''' そのため自動リトライは「メッセージが作成されていない」ことが確実な場合だけに限定する。
+'''   - 応答あり: 429(Retry-After を尊重)/ 408 のみリトライ
+'''   - 5xx は、Discord 側や中継ゲートウェイが処理適用後にエラーを返した可能性を
+'''     否定できないためリトライしない。失敗として表面化させ、Pro 版では
+'''     再送キューへ入れて、Discord 側を確認してから手動再送する
 '''   - 例外: 接続確立前に失敗したことが確実なもの
 '''     (名前解決失敗、接続拒否、ネットワーク到達不可等)のみリトライ
 '''   - タイムアウトと、その他の例外(応答喪失の可能性あり)はリトライしない。
@@ -84,12 +86,12 @@ Public Module DiscordHttpClientFactory
         If outcome.Result IsNot Nothing Then
             Dim status = outcome.Result.StatusCode
             ' 429 は Retry-After ヘッダーを尊重して待つ(HttpRetryStrategyOptions の既定動作)。
-            ' 408/5xx はサーバーが処理失敗を明示した応答なので再送してよい。
+            ' 408 はリクエスト未処理が明示された応答なので再送してよい。
+            ' 5xx は処理適用後にエラーが返った可能性を否定できないため再送しない。
             ' 400/401/404 等のクライアントエラーは再送しても直らないので対象外。
             Return New ValueTask(Of Boolean)(
                 status = HttpStatusCode.TooManyRequests OrElse
-                status = HttpStatusCode.RequestTimeout OrElse
-                CInt(status) >= 500)
+                status = HttpStatusCode.RequestTimeout)
         End If
 
         Dim ex = outcome.Exception

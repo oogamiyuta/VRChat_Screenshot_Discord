@@ -6,7 +6,7 @@ Imports Polly.Timeout
 
 ''' <summary>
 ''' DiscordHttpClientFactory の障害注入セルフテスト。
-''' モックハンドラで 429/500/400/タイムアウト/接続失敗を返し、
+''' モックハンドラで 429/408/500/400/タイムアウト/接続失敗を返し、
 ''' リトライ回数と二重投稿対策(結果不明では再送しない)を検証する。
 ''' 本物の Discord へは一切送信しない。
 ''' 実行: dotnet run --project SelfTest -c Release
@@ -23,7 +23,8 @@ Module SelfTestRunner
     End Sub
 
     Private Async Function RunAllAsync() As Task
-        Await CaseServerErrorThenSuccess()
+        Await CaseServerErrorNoRetry()
+        Await CaseRequestTimeoutRetry()
         Await CaseRateLimitHonorsRetryAfter()
         Await CaseClientErrorNoRetry()
         Await CaseAttemptTimeoutNoRetry()
@@ -57,15 +58,29 @@ Module SelfTestRunner
         Return multipart
     End Function
 
-    ' 500 が2回続いてから成功: リトライして最終的に成功し、本文も毎回送れること
-    Private Async Function CaseServerErrorThenSuccess() As Task
+    ' 500 は処理適用後にエラーが返った可能性を否定できないため、再送せず
+    ' 失敗として表面化すること(二重投稿対策)。Pro版では再送キュー/手動再送へ寄せる
+    Private Async Function CaseServerErrorNoRetry() As Task
         Dim mock As New MockHandler()
         mock.EnqueueResponse(HttpStatusCode.InternalServerError)
         mock.EnqueueResponse(HttpStatusCode.BadGateway)
         mock.EnqueueResponse(HttpStatusCode.OK)
         Using client = MakeClient(mock)
             Dim response = Await client.PostAsync("https://example.invalid/webhook", MakeMultipart())
-            Check("500x2の後に成功", response.IsSuccessStatusCode AndAlso mock.CallCount = 3,
+            Check("500は再送しない", response.StatusCode = HttpStatusCode.InternalServerError AndAlso mock.CallCount = 1,
+                  $"status={CInt(response.StatusCode)}, calls={mock.CallCount}")
+        End Using
+    End Function
+
+    ' 408 はリクエスト未処理が明示された応答なので、再送して成功し本文も毎回送れること
+    Private Async Function CaseRequestTimeoutRetry() As Task
+        Dim mock As New MockHandler()
+        mock.EnqueueResponse(HttpStatusCode.RequestTimeout)
+        mock.EnqueueResponse(HttpStatusCode.RequestTimeout)
+        mock.EnqueueResponse(HttpStatusCode.OK)
+        Using client = MakeClient(mock)
+            Dim response = Await client.PostAsync("https://example.invalid/webhook", MakeMultipart())
+            Check("408x2の後に成功", response.IsSuccessStatusCode AndAlso mock.CallCount = 3,
                   $"status={CInt(response.StatusCode)}, calls={mock.CallCount}")
             Check("リトライ時も本文が送れる", mock.Bodies.All(Function(b) b.Length > 0),
                   $"bodyLengths={String.Join(",", mock.Bodies.Select(Function(b) b.Length))}")
@@ -146,15 +161,15 @@ Module SelfTestRunner
         End Using
     End Function
 
-    ' 500 が続く場合: 上限まで再送して最後の応答を返すこと
+    ' 429 が続く場合: 上限まで再送して最後の応答を返すこと
     Private Async Function CaseRetryExhausted() As Task
         Dim mock As New MockHandler()
         For i = 1 To 10
-            mock.EnqueueResponse(HttpStatusCode.InternalServerError)
+            mock.EnqueueResponse(HttpStatusCode.TooManyRequests)
         Next
         Using client = MakeClient(mock, maxRetry:=2)
             Dim response = Await client.PostAsync("https://example.invalid/webhook", MakeMultipart())
-            Check("再送上限で打ち切る", response.StatusCode = HttpStatusCode.InternalServerError AndAlso mock.CallCount = 3,
+            Check("再送上限で打ち切る", response.StatusCode = HttpStatusCode.TooManyRequests AndAlso mock.CallCount = 3,
                   $"status={CInt(response.StatusCode)}, calls={mock.CallCount}")
         End Using
     End Function

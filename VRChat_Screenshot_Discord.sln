@@ -16,7 +16,7 @@ Project("{54435603-DBB4-11D2-8724-00A0C9A8B90C}") = "VSD_x86_Setup", "VSD_x86_Se
 EndProject
 Project("{54435603-DBB4-11D2-8724-00A0C9A8B90C}") = "VSD_x64_Setup", "VSD_x64_Setup\VSD_x64_Setup.vdproj", "{3303793B-2882-40C0-F48E-CE97EBFD5BA9}"
 EndProject
-Project("{F184B08F-C81C-45F6-A57F-5ABD9991F28F}") = "SelfTest", "SelfTest\SelfTest.vbproj", "{12E0D513-ED0E-4159-90AF-F254AAE4D258}"
+Project("{778DAE3C-4631-46EA-AA77-85C1314464D9}") = "SelfTest", "SelfTest\SelfTest.vbproj", "{12E0D513-ED0E-4159-90AF-F254AAE4D258}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -46,7 +46,6 @@ Global
 		{47CB0AAB-B34E-4B18-B4B7-63091F4B50C1}.Release|x64.Build.0 = Release|x64
 		{47CB0AAB-B34E-4B18-B4B7-63091F4B50C1}.Release|x86.ActiveCfg = Release|x86
 		{47CB0AAB-B34E-4B18-B4B7-63091F4B50C1}.Release|x86.Build.0 = Release|x86
-Project("{778DAE3C-4631-46EA-AA77-85C1314464D9}") = "VRChat_Screenshot_Discord", "VRChat_Screenshot_Discord\VRChat_Screenshot_Discord.vbproj", "{12E0D513-ED0E-4159-90AF-F254AAE4D258}"
 		{12E0D513-ED0E-4159-90AF-F254AAE4D258}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{12E0D513-ED0E-4159-90AF-F254AAE4D258}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{12E0D513-ED0E-4159-90AF-F254AAE4D258}.Debug|ARM64.ActiveCfg = Debug|ARM64
