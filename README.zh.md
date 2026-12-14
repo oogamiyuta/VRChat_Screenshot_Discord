@@ -4,6 +4,8 @@
 
 一款 Windows 工具，可将您在 VRChat 中拍摄的截图连同世界名称自动发送到 Discord。
 
+付费Pro版 (连拍合并发送、重新发送队列、多个Webhook切换) 正在BOOTH以500日元销售: https://booth.pm/ja/items/6396052
+
 ![VSD](icon/icon.png)
 
 🎉 **正在 BOOTH 上发布！** 👉 [前往 BOOTH](https://yuta-vtuber.booth.pm/items/6396052)

@@ -4,6 +4,8 @@
 
 A Windows tool that automatically sends your VRChat screenshots to Discord, together with the world name.
 
+The paid Pro version (burst shots in one post, resend queue, multiple webhook switching) is available on BOOTH for 500 yen: https://booth.pm/ja/items/6396052
+
 ![VSD](icon/icon.png)
 
 🎉 **Available on BOOTH!** 👉 [Get it on BOOTH](https://yuta-vtuber.booth.pm/items/6396052)

@@ -4,6 +4,8 @@
 
 VRChatで撮ったスクリーンショットを、ワールド名と一緒にDiscordへ自動送信するWindowsツールです。
 
+有料版Pro (連写まとめ送信・再送キュー・複数Webhook切り替え) はBOOTHで500円で販売中です: https://booth.pm/ja/items/6396052
+
 ![VSD](icon/icon.png)
 
 🎉 **BOOTHにて配布中！** 👉 [BOOTHはこちら](https://yuta-vtuber.booth.pm/items/6396052)
