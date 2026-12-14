@@ -63,7 +63,9 @@ A. いいえ。Webhook URLを知っている人は誰でもそのチャンネル
 
 ## ライセンス
 
-GPL-3.0 ([LICENSE](LICENSE) を参照)
+Copyright (c) 大狼ユタ (oogamiyuta)
+
+本ソフトウェア(無料版)はGNU General Public License v3.0 (GPL-3.0) の下で提供されています。詳細は [LICENSE](LICENSE) を参照してください。有料版Proは別ライセンスです。
 
 ## 免責
 
