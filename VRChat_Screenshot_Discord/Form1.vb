@@ -412,10 +412,21 @@ Public Class Form1
             ' ボタンの余白・最小サイズを現在のフォントとDPIに合わせて最適化
             Dim controlHeight As Integer = Math.Max(Math.Max(TextBox1.Height, ComboBoxLanguage.Height), LogicalToDeviceUnits(24))
             Button1.Padding = New Padding(LogicalToDeviceUnits(10), 0, LogicalToDeviceUnits(10), 0)
-            Button1.MinimumSize = New Size(LogicalToDeviceUnits(96), controlHeight)
+            Dim baseButton1MinWidth As Integer = LogicalToDeviceUnits(96)
+            Button1.MinimumSize = New Size(baseButton1MinWidth, controlHeight)
 
             UpdateLinkButton.Padding = New Padding(LogicalToDeviceUnits(8), 0, LogicalToDeviceUnits(8), 0)
-            UpdateLinkButton.MinimumSize = New Size(LogicalToDeviceUnits(90), controlHeight)
+            Dim baseUpdateBtnMinWidth As Integer = LogicalToDeviceUnits(90)
+            UpdateLinkButton.MinimumSize = New Size(baseUpdateBtnMinWidth, controlHeight)
+
+            ' 更新ボタン表示時は上下の右端ボタン幅を揃え、左右のラインを綺麗に揃える
+            If UpdateLinkButton.Visible Then
+                Dim unifiedButtonWidth As Integer = Math.Max(
+                    Button1.GetPreferredSize(Size.Empty).Width,
+                    UpdateLinkButton.GetPreferredSize(Size.Empty).Width)
+                Button1.MinimumSize = New Size(unifiedButtonWidth, controlHeight)
+                UpdateLinkButton.MinimumSize = New Size(unifiedButtonWidth, controlHeight)
+            End If
         Finally
             ResumeFormLayouts()
         End Try
