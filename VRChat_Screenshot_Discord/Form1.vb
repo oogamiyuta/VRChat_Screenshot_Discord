@@ -450,10 +450,10 @@ Public Class Form1
             requiredGridWidth = rowHeaderWidth + onoffHeaderWidth + serverHeaderWidth + webhookMinWidth + SystemInformation.VerticalScrollBarWidth
         End If
 
-        Dim tabsRequiredWidth As Integer =
-            TextRenderer.MeasureText(TabControl1.TabPages(0).Text, TabControl1.Font).Width +
-            TextRenderer.MeasureText(TabControl1.TabPages(1).Text, TabControl1.Font).Width +
-            LogicalToDeviceUnits(64)
+        Dim tabsRequiredWidth As Integer = LogicalToDeviceUnits(64)
+        For Each tabPage As TabPage In TabControl1.TabPages
+            tabsRequiredWidth += TextRenderer.MeasureText(tabPage.Text, TabControl1.Font).Width
+        Next
 
         Dim requiredInnerWidth As Integer = Math.Max(
             Math.Max(requiredHeaderWidth, requiredLabel2Width),
