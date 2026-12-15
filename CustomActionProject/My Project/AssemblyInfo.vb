@@ -28,6 +28,6 @@ Imports System.Runtime.InteropServices
 '      リビジョン
 '
 
-<Assembly: AssemblyVersion("1.0.0.0")>
-<Assembly: AssemblyFileVersion("1.0.0.0")>
+<Assembly: AssemblyVersion("1.3.1.0")>
+<Assembly: AssemblyFileVersion("1.3.1.0")>
 <Assembly: NeutralResourcesLanguage("en")>

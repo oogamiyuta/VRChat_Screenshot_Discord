@@ -41,13 +41,15 @@ The paid edition adds burst grouping (several shots taken in quick succession co
 - VRChat (its log files are used to detect the world name)
 - A Discord server webhook URL
 
-Current version: 1.3.0.0
+Current version: 1.3.1.0
 
 ## Installation
 
 1. Download from [BOOTH](https://yuta-vtuber.booth.pm/items/6396052) and extract the ZIP.
 2. If the .NET 10 Desktop Runtime is not installed, install it from Microsoft's official site.
 3. Run `VRChat_Screenshot_Discord.exe`.
+
+With the MSI installer, a silent install (`msiexec /i <MSI file> /qn`) shows no startup-registration dialog and does not register the app in Startup. Add `ADDSTARTUP=1` to register it silently (`ADDSTARTUP=0` to skip registration). Repairing/reinstalling with `ADDSTARTUP=0` removes an existing registration, and uninstalling also removes this edition's startup registration.
 
 ## Usage
 

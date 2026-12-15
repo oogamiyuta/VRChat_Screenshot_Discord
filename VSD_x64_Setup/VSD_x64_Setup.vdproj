@@ -130,7 +130,21 @@
             "Sequence" = "3:1"
             "Identifier" = "8:_231BD5F1_DB25_4FC2_8EA1_5A0EFAC1EAFE"
             "InstallerClass" = "11:TRUE"
-            "CustomActionData" = "8:/targetdir=\"[TARGETDIR]\\\""
+            "CustomActionData" = "8:/targetdir=\"[TARGETDIR]\\\" /uilevel=\"[UILevel]\" /addstartup=\"[ADDSTARTUP]\""
+            }
+            "{4AA51A2D-7D85-4A59-BA75-B0809FC8B380}:_9F7AAD0E5BF84108975AA1FFCDD5D448"
+            {
+            "Name" = "8:プライマリ出力 from CustomActionProject (Active)"
+            "Condition" = "8:"
+            "Object" = "8:_2B2A63907150408F86565D6B8E00A3E4"
+            "FileType" = "3:1"
+            "InstallAction" = "3:4"
+            "Arguments" = "8:"
+            "EntryPoint" = "8:"
+            "Sequence" = "3:1"
+            "Identifier" = "8:_321ADE0B_DE3E_4CB2_A231_0751B185849A"
+            "InstallerClass" = "11:TRUE"
+            "CustomActionData" = "8:/targetdir=\"[TARGETDIR]\\\" /upgrading=\"[UPGRADINGPRODUCTCODE]\""
             }
         }
         "DefaultFeature"
@@ -305,7 +319,7 @@
         {
         "Name" = "8:Microsoft Visual Studio"
         "ProductName" = "8:VSD_x64"
-        "ProductCode" = "8:{60AD9C0E-ADF4-4E48-A484-9079403F8B8B}"
+        "ProductCode" = "8:{B4552406-1A94-44A1-99BD-8ED6A804AC74}"
         "PackageCode" = "8:{F8366F81-57D7-4C70-861F-905BBB60EA8E}"
         "UpgradeCode" = "8:{5853DAA4-BBBB-44CC-ABEF-C8451F323F28}"
         "AspNetVersion" = "8:2.0.50727.0"
@@ -313,7 +327,7 @@
         "RemovePreviousVersions" = "11:TRUE"
         "DetectNewerInstalledVersion" = "11:TRUE"
         "InstallAllUsers" = "11:TRUE"
-        "ProductVersion" = "8:1.3.0"
+        "ProductVersion" = "8:1.3.1"
         "Manufacturer" = "8:大狼ユタ"
         "ARPHELPTELEPHONE" = "8:"
         "ARPHELPLINK" = "8:"
@@ -329,7 +343,7 @@
         "UseSystemSearchPath" = "11:TRUE"
         "TargetPlatform" = "3:1"
         "PreBuildEvent" = "8:"
-        "PostBuildEvent" = "8:"
+        "PostBuildEvent" = "8:cscript.exe //nologo \"$(ProjectDir)..\\installer\\SetSecureCustomProperties.vbs\" \"$(BuiltOuputPath)\""
         "RunPostBuildEvent" = "3:0"
         }
         "Registry"
