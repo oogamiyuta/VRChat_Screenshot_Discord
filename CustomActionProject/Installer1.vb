@@ -1,6 +1,8 @@
 ﻿Imports System.ComponentModel
 Imports System.Configuration.Install
+Imports System.Collections.Generic
 Imports System.Globalization
+Imports System.Linq
 Imports System.Windows.Forms
 
 <RunInstaller(True)>
@@ -25,6 +27,18 @@ Public Class Installer1
             Case StartupAction.Leave
                 ' 既存のスタートアップ登録には触らない(サイレント時の既定)
         End Select
+    End Sub
+
+    ' アンインストール時は、自版exeを指すスタートアップ登録だけを解除する
+    ' (free版とPro版でショートカット名を共有しているため、他版の登録は残す)。
+    ' ただしメジャーアップグレードで旧版が除去される場合(UPGRADINGPRODUCTCODE
+    ' 指定あり)は、新版が同じパスへ登録し直したショートカットを消してしまう
+    ' ため触らない。解除に失敗してもアンインストール自体は失敗させない。
+    Public Overrides Sub Uninstall(savedState As IDictionary)
+        If GetParameter("upgrading") = String.Empty Then
+            RemoveFromStartup()
+        End If
+        MyBase.Uninstall(savedState)
     End Sub
 
     ' 判定順序:
@@ -101,10 +115,37 @@ Public Class Installer1
         End Select
     End Function
 
-    Private Function GetTargetPath() As String
+    ' 自版exeの候補パス。CustomActionDataのtargetdirは末尾に区切り文字が
+    ' 重なることがある([TARGETDIR]自体が末尾\付きのため)ので、必ず
+    ' GetFullPathで正規化する。正規化しないとショートカットのTargetPathと
+    ' 文字列比較が一致せず、ADDSTARTUP=0の修復でも解除されなかった。
+    ' アンインストール時はtargetdirが既定値へ戻る場合があるため、
+    ' CustomActionProject.dll自身の配置フォルダも候補に含める
+    ' (free版/Pro版で配置フォルダが分かれているため版の区別になる)。
+    Private Function GetTargetPathCandidates() As List(Of String)
+        Dim candidates As New List(Of String)
         Dim targetDir As String = GetParameter("targetdir")
-        If String.IsNullOrWhiteSpace(targetDir) Then Return String.Empty
-        Return IO.Path.Combine(targetDir, "VRChat_Screenshot_Discord.exe")
+        If Not String.IsNullOrWhiteSpace(targetDir) Then
+            candidates.Add(NormalizePath(IO.Path.Combine(targetDir, "VRChat_Screenshot_Discord.exe")))
+        End If
+        Try
+            Dim assemblyDir As String = IO.Path.GetDirectoryName(GetType(Installer1).Assembly.Location)
+            If Not String.IsNullOrWhiteSpace(assemblyDir) Then
+                Dim fromAssembly As String = NormalizePath(IO.Path.Combine(assemblyDir, "VRChat_Screenshot_Discord.exe"))
+                If Not candidates.Contains(fromAssembly) Then candidates.Add(fromAssembly)
+            End If
+        Catch
+            ' 取得できなければtargetdir候補のみで判定する
+        End Try
+        Return candidates
+    End Function
+
+    Private Shared Function NormalizePath(path As String) As String
+        Try
+            Return IO.Path.GetFullPath(path)
+        Catch
+            Return path
+        End Try
     End Function
 
     Private Shared Function GetShortcutPath() As String
@@ -114,9 +155,9 @@ Public Class Installer1
 
     Private Sub AddToStartup()
         Try
-            Dim targetPath As String = GetTargetPath()
-            If targetPath = String.Empty OrElse Not IO.File.Exists(targetPath) Then
-                LogMessage("VSD: startup shortcut skipped (target exe not found: " & targetPath & ")")
+            Dim targetPath As String = GetTargetPathCandidates().FirstOrDefault(Function(p) IO.File.Exists(p))
+            If targetPath Is Nothing Then
+                LogMessage("VSD: startup shortcut skipped (target exe not found)")
                 Return
             End If
 
@@ -138,13 +179,13 @@ Public Class Installer1
 
             ' free版とPro版でショートカット名を共有しているため、
             ' 自分のexeを指している場合だけ削除し、他版の登録は残す。
-            Dim targetPath As String = GetTargetPath()
-            If targetPath = String.Empty Then Return
+            Dim candidates As List(Of String) = GetTargetPathCandidates()
+            If candidates.Count = 0 Then Return
 
             Dim shell As Object = CreateObject("WScript.Shell")
             Dim shortcut As Object = shell.CreateShortcut(shortcutPath)
-            Dim existingTarget As String = CStr(shortcut.TargetPath)
-            If String.Equals(existingTarget, targetPath, StringComparison.OrdinalIgnoreCase) Then
+            Dim existingTarget As String = NormalizePath(CStr(shortcut.TargetPath))
+            If candidates.Any(Function(p) String.Equals(existingTarget, p, StringComparison.OrdinalIgnoreCase)) Then
                 IO.File.Delete(shortcutPath)
             End If
         Catch ex As Exception

@@ -49,7 +49,7 @@
 2. 如果未安装 .NET 10 桌面运行时，请从 Microsoft 官方网站安装。
 3. 运行 `VRChat_Screenshot_Discord.exe`。
 
-使用 MSI 安装程序时，静默安装(`msiexec /i <MSI 文件> /qn`)不会显示启动项注册确认对话框，也不会注册。如需在静默安装时注册，请添加 `ADDSTARTUP=1`(不注册则为 `ADDSTARTUP=0`)。
+使用 MSI 安装程序时，静默安装(`msiexec /i <MSI 文件> /qn`)不会显示启动项注册确认对话框，也不会注册。如需在静默安装时注册，请添加 `ADDSTARTUP=1`(不注册则为 `ADDSTARTUP=0`)。 使用 `ADDSTARTUP=0` 修复/重新安装可取消现有注册，卸载时也会取消本版本的启动项注册。
 
 ## 使用方法
 

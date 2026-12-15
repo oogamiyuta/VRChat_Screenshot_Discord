@@ -132,6 +132,20 @@
             "InstallerClass" = "11:TRUE"
             "CustomActionData" = "8:/targetdir=\"[TARGETDIR]\\\" /uilevel=\"[UILevel]\" /addstartup=\"[ADDSTARTUP]\""
             }
+            "{4AA51A2D-7D85-4A59-BA75-B0809FC8B380}:_9F7AAD0E5BF84108975AA1FFCDD5D448"
+            {
+            "Name" = "8:プライマリ出力 from CustomActionProject (Active)"
+            "Condition" = "8:"
+            "Object" = "8:_2B2A63907150408F86565D6B8E00A3E4"
+            "FileType" = "3:1"
+            "InstallAction" = "3:4"
+            "Arguments" = "8:"
+            "EntryPoint" = "8:"
+            "Sequence" = "3:1"
+            "Identifier" = "8:_321ADE0B_DE3E_4CB2_A231_0751B185849A"
+            "InstallerClass" = "11:TRUE"
+            "CustomActionData" = "8:/targetdir=\"[TARGETDIR]\\\" /upgrading=\"[UPGRADINGPRODUCTCODE]\""
+            }
         }
         "DefaultFeature"
         {
