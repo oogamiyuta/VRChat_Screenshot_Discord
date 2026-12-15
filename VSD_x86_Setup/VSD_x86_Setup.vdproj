@@ -130,7 +130,7 @@
             "Sequence" = "3:1"
             "Identifier" = "8:_231BD5F1_DB25_4FC2_8EA1_5A0EFAC1EAFE"
             "InstallerClass" = "11:TRUE"
-            "CustomActionData" = "8:/targetdir=\"[TARGETDIR]\\\""
+            "CustomActionData" = "8:/targetdir=\"[TARGETDIR]\\\" /uilevel=\"[UILevel]\" /addstartup=\"[ADDSTARTUP]\""
             }
         }
         "DefaultFeature"
@@ -305,7 +305,7 @@
         {
         "Name" = "8:Microsoft Visual Studio"
         "ProductName" = "8:VSD_x86"
-        "ProductCode" = "8:{60AD9C0E-ADF4-4E48-A484-9079403F8B8B}"
+        "ProductCode" = "8:{B4552406-1A94-44A1-99BD-8ED6A804AC74}"
         "PackageCode" = "8:{CB1E36BB-B771-44F3-92B8-F33BB7E703C9}"
         "UpgradeCode" = "8:{5853DAA4-BBBB-44CC-ABEF-C8451F323F28}"
         "AspNetVersion" = "8:2.0.50727.0"
@@ -313,7 +313,7 @@
         "RemovePreviousVersions" = "11:TRUE"
         "DetectNewerInstalledVersion" = "11:TRUE"
         "InstallAllUsers" = "11:TRUE"
-        "ProductVersion" = "8:1.3.0"
+        "ProductVersion" = "8:1.3.1"
         "Manufacturer" = "8:大狼ユタ"
         "ARPHELPTELEPHONE" = "8:"
         "ARPHELPLINK" = "8:"

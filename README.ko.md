@@ -41,13 +41,15 @@ VRChat에서 찍은 스크린샷을 월드 이름과 함께 Discord로 자동 �
 - VRChat(월드 이름 취득을 위해 VRChat 로그가 존재해야 함)
 - Discord 서버의 Webhook URL
 
-현재 버전은 1.3.0.0입니다.
+현재 버전은 1.3.1.0입니다.
 
 ## 설치
 
 1. [BOOTH](https://yuta-vtuber.booth.pm/items/6396052)에서 다운로드하여 ZIP 압축을 풉니다.
 2. .NET 10 데스크톱 런타임이 없으면 Microsoft 공식 사이트에서 설치합니다.
 3. `VRChat_Screenshot_Discord.exe`를 실행합니다.
+
+MSI 설치 프로그램을 사용하는 경우, 자동 설치(`msiexec /i <MSI 파일> /qn`)에서는 시작 프로그램 등록 확인 대화 상자가 표시되지 않으며 등록도 되지 않습니다. 자동 설치 시 등록하려면 `ADDSTARTUP=1`을 추가하세요(등록하지 않으려면 `ADDSTARTUP=0`).
 
 ## 사용법
 
