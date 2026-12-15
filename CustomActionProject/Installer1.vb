@@ -65,11 +65,14 @@ Public Class Installer1
         End Select
 
         ' メッセージボックスを表示
+        ' 「いいえ」は「追加しない」であり、既存のスタートアップ登録を
+        ' 解除する意味ではない(アップグレード/再インストール時に
+        ' 既存登録を勝手に消さない)。解除はADDSTARTUP=0明示時のみ。
         Dim result As DialogResult = MessageBox.Show(message, title, MessageBoxButtons.YesNo)
         If result = DialogResult.Yes Then
             Return StartupAction.Add
         Else
-            Return StartupAction.Remove
+            Return StartupAction.Leave
         End If
     End Function
 
