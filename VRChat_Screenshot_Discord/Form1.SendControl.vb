@@ -1,0 +1,580 @@
+﻿Imports System.ComponentModel
+Imports System.IO
+
+''' <summary>
+''' 送信コントロール (フリー/プロ共通):
+''' - 投稿先プロファイルの保存・切り替え (decision30)
+''' - キャンセル猶予付き遅延送信 (decision30)
+''' - 永続リトライキューの自動再送・手動再送 (decision15)
+''' - Webhook URL の画面マスク表示 (decision25。保存時の DPAPI 暗号化は
+'''   Form1 の Load/SaveDataGridView 側)
+''' UI はコードから追加する (Designer は従来のまま)。
+''' </summary>
+Partial Class Form1
+
+    Private ReadOnly retryQueue As New PersistentRetryQueue(
+        Path.Combine(appDataPath, "RetryQueue.json"))
+    Private ReadOnly profileStore As New SendProfileStore(
+        Path.Combine(appDataPath, "SendProfiles.json"))
+    Private ReadOnly delayedScheduler As New DelayedSendScheduler()
+
+    Private sendControlTabPage As TabPage
+    Private cmbProfile As ComboBox
+    Private txtProfileName As TextBox
+    Private btnProfileApply As Button
+    Private btnProfileSave As Button
+    Private btnProfileDelete As Button
+    Private numDelaySeconds As NumericUpDown
+    Private lstPendingSends As ListBox
+    Private btnCancelPending As Button
+    Private lstRetryQueue As ListBox
+    Private lblQueueCount As Label
+    Private btnManualResend As Button
+    Private btnClearQueue As Button
+    Private sendControlTimer As System.Windows.Forms.Timer
+    Private queueProcessing As Boolean = False
+
+    ''' <summary>遅延送信の猶予秒数 (0 = 即時送信)。設定へ保存される。</summary>
+    <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
+    Friend Property DelaySeconds As Integer
+        Get
+            If numDelaySeconds Is Nothing Then Return 0
+            Return CInt(numDelaySeconds.Value)
+        End Get
+        Set(value As Integer)
+            If numDelaySeconds IsNot Nothing Then
+                numDelaySeconds.Value = Math.Max(0, Math.Min(600, value))
+            End If
+        End Set
+    End Property
+
+    ' ------------------------------------------------------------------
+    ' 初期化 (Form1_Load から呼ぶ)
+    ' ------------------------------------------------------------------
+    Friend Sub InitializeSendControl()
+        BuildSendControlTab()
+
+        retryQueue.Load()
+        profileStore.Load()
+        If profileStore.MigrationNeeded Then
+            ' 平文で保存されていたプロファイルを DPAPI 暗号化へ移行
+            profileStore.Save()
+        End If
+        RefreshProfileCombo()
+        RefreshPendingUI()
+        RefreshQueueUI()
+
+        Dim delaySetting As String = config.AppSettings.Settings("DelaySeconds")?.Value
+        Dim delayValue As Integer = 0
+        If Integer.TryParse(delaySetting, delayValue) Then
+            DelaySeconds = delayValue
+        End If
+        AddHandler numDelaySeconds.ValueChanged,
+            Sub() SaveSettings("DelaySeconds", DelaySeconds.ToString())
+
+        ' Webhook URL のマスク表示 (decision25)
+        AddHandler DataGridView1.CellFormatting, AddressOf GridCellFormatting_MaskWebhook
+        AddHandler DataGridView1.EditingControlShowing, AddressOf GridEditingControlShowing_MaskWebhook
+
+        ' 遅延送信の期限確認と、リトライキューの自動再送を定期実行
+        sendControlTimer = New System.Windows.Forms.Timer() With {.Interval = 1000}
+        AddHandler sendControlTimer.Tick, AddressOf SendControlTimer_Tick
+        sendControlTimer.Start()
+    End Sub
+
+    Friend Sub ShutdownSendControl()
+        If sendControlTimer IsNot Nothing Then
+            sendControlTimer.Stop()
+            sendControlTimer.Dispose()
+        End If
+    End Sub
+
+    Private Sub BuildSendControlTab()
+        sendControlTabPage = New TabPage() With {
+            .Name = "TabPageSendControl",
+            .Padding = New Padding(8),
+            .UseVisualStyleBackColor = True}
+
+        Dim root As New TableLayoutPanel() With {
+            .ColumnCount = 1, .Dock = DockStyle.Fill, .Margin = New Padding(0)}
+        root.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+
+        ' --- プロファイル ---
+        Dim lblProfile As New Label() With {
+            .Name = "lblProfile", .AutoSize = True, .Margin = New Padding(0, 3, 0, 3)}
+        cmbProfile = New ComboBox() With {
+            .Name = "cmbProfile", .DropDownStyle = ComboBoxStyle.DropDownList,
+            .Size = New Size(260, 23), .Margin = New Padding(0, 3, 6, 3)}
+        btnProfileApply = MakeButton("btnProfileApply", AddressOf BtnProfileApply_Click)
+        btnProfileDelete = MakeButton("btnProfileDelete", AddressOf BtnProfileDelete_Click)
+        Dim profileSelectRow = MakeRow(cmbProfile, btnProfileApply, btnProfileDelete)
+
+        Dim lblProfileName As New Label() With {
+            .Name = "lblProfileName", .AutoSize = True, .Margin = New Padding(0, 9, 0, 3)}
+        txtProfileName = New TextBox() With {
+            .Name = "txtProfileName", .Size = New Size(260, 23), .Margin = New Padding(0, 3, 6, 3)}
+        btnProfileSave = MakeButton("btnProfileSave", AddressOf BtnProfileSave_Click)
+        Dim profileSaveRow = MakeRow(txtProfileName, btnProfileSave)
+
+        ' --- 遅延送信 ---
+        Dim lblDelay As New Label() With {
+            .Name = "lblDelaySeconds", .AutoSize = True, .Margin = New Padding(0, 9, 6, 3)}
+        numDelaySeconds = New NumericUpDown() With {
+            .Name = "numDelaySeconds", .Minimum = 0, .Maximum = 600,
+            .Size = New Size(80, 23), .Margin = New Padding(0, 3, 0, 3)}
+        Dim delayRow = MakeRow(lblDelay, numDelaySeconds)
+
+        Dim lblPending As New Label() With {
+            .Name = "lblPendingTitle", .AutoSize = True, .Margin = New Padding(0, 9, 0, 3)}
+        lstPendingSends = New ListBox() With {
+            .Name = "lstPendingSends", .Dock = DockStyle.Fill,
+            .Height = 60, .Margin = New Padding(0, 3, 6, 0)}
+        btnCancelPending = MakeButton("btnCancelPending", AddressOf BtnCancelPending_Click)
+        Dim pendingRow = MakeListRow(lstPendingSends, btnCancelPending)
+
+        ' --- リトライキュー ---
+        Dim lblQueueTitle As New Label() With {
+            .Name = "lblQueueTitle", .AutoSize = True, .Margin = New Padding(0, 9, 0, 3)}
+        lblQueueCount = New Label() With {
+            .Name = "lblQueueCount", .AutoSize = True, .Margin = New Padding(0, 3, 0, 3)}
+        lstRetryQueue = New ListBox() With {
+            .Name = "lstRetryQueue", .Dock = DockStyle.Fill,
+            .Height = 80, .Margin = New Padding(0, 3, 6, 0)}
+        btnManualResend = MakeButton("btnManualResend", AddressOf BtnManualResend_Click)
+        btnClearQueue = MakeButton("btnClearQueue", AddressOf BtnClearQueue_Click)
+        Dim queueButtons As New TableLayoutPanel() With {
+            .ColumnCount = 1, .Dock = DockStyle.Fill, .Margin = New Padding(0)}
+        queueButtons.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        queueButtons.Controls.Add(btnManualResend, 0, 0)
+        queueButtons.Controls.Add(btnClearQueue, 0, 1)
+        Dim queueRow = MakeListRow(lstRetryQueue, queueButtons)
+
+        Dim controls As Control() = {lblProfile, profileSelectRow, lblProfileName, profileSaveRow,
+                                     delayRow, lblPending, pendingRow,
+                                     lblQueueTitle, lblQueueCount, queueRow}
+        root.RowCount = controls.Length + 1
+        For i As Integer = 0 To controls.Length - 1
+            root.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+            root.Controls.Add(controls(i), 0, i)
+        Next
+        root.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
+
+        sendControlTabPage.Controls.Add(root)
+        TabControl1.TabPages.Add(sendControlTabPage)
+        RefreshSendControlTexts()
+    End Sub
+
+    Private Function MakeButton(name As String, handler As EventHandler) As Button
+        Dim button As New Button() With {
+            .Name = name, .AutoSize = True,
+            .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            .MinimumSize = New Size(90, 25),
+            .Margin = New Padding(0, 3, 6, 3),
+            .UseVisualStyleBackColor = True}
+        AddHandler button.Click, handler
+        Return button
+    End Function
+
+    Private Function MakeRow(ParamArray controls As Control()) As TableLayoutPanel
+        Dim row As New TableLayoutPanel() With {
+            .ColumnCount = controls.Length, .Dock = DockStyle.Fill, .Margin = New Padding(0)}
+        For i As Integer = 0 To controls.Length - 1
+            row.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+            controls(i).Anchor = AnchorStyles.Left
+            row.Controls.Add(controls(i), i, 0)
+        Next
+        row.RowCount = 1
+        row.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        Return row
+    End Function
+
+    Private Function MakeListRow(list As ListBox, side As Control) As TableLayoutPanel
+        Dim row As New TableLayoutPanel() With {
+            .ColumnCount = 2, .Dock = DockStyle.Fill, .Margin = New Padding(0)}
+        row.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        row.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        row.Controls.Add(list, 0, 0)
+        row.Controls.Add(side, 1, 0)
+        row.RowCount = 1
+        row.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        Return row
+    End Function
+
+    Friend Sub RefreshSendControlTexts()
+        If sendControlTabPage Is Nothing Then Return
+        sendControlTabPage.Text = GetLocalizedString("SendControlTabTitle")
+        SetLabelText("lblProfile", "ProfileLabel")
+        SetLabelText("lblProfileName", "ProfileNameLabel")
+        SetLabelText("lblDelaySeconds", "DelaySecondsLabel")
+        SetLabelText("lblPendingTitle", "PendingSendTitle")
+        SetLabelText("lblQueueTitle", "RetryQueueTitle")
+        If btnProfileApply IsNot Nothing Then btnProfileApply.Text = GetLocalizedString("ProfileApplyButton")
+        If btnProfileSave IsNot Nothing Then btnProfileSave.Text = GetLocalizedString("ProfileSaveButton")
+        If btnProfileDelete IsNot Nothing Then btnProfileDelete.Text = GetLocalizedString("ProfileDeleteButton")
+        If btnCancelPending IsNot Nothing Then btnCancelPending.Text = GetLocalizedString("CancelPendingButton")
+        If btnManualResend IsNot Nothing Then btnManualResend.Text = GetLocalizedString("ManualResendButton")
+        If btnClearQueue IsNot Nothing Then btnClearQueue.Text = GetLocalizedString("ClearQueueButton")
+        RefreshQueueUI()
+    End Sub
+
+    Private Sub SetLabelText(controlName As String, resourceKey As String)
+        If sendControlTabPage Is Nothing Then Return
+        Dim found = sendControlTabPage.Controls.Find(controlName, True)
+        If found.Length > 0 Then found(0).Text = GetLocalizedString(resourceKey)
+    End Sub
+
+    ' ------------------------------------------------------------------
+    ' Webhook URL マスク表示 (decision25)
+    ' セル値は平文のまま保持し、表示だけマスクする。編集中は伏せ字入力にし、
+    ' 編集開始時に実値を入れるので、既存値を壊さずに編集できる。
+    ' ------------------------------------------------------------------
+    Private Sub GridCellFormatting_MaskWebhook(sender As Object, e As DataGridViewCellFormattingEventArgs)
+        If e.ColumnIndex < 0 OrElse e.RowIndex < 0 Then Return
+        If DataGridView1.Columns(e.ColumnIndex).Name <> "WebHookURL" Then Return
+        If e.Value IsNot Nothing Then
+            e.Value = WebhookSecretProtector.MaskForDisplay(e.Value.ToString())
+            e.FormattingApplied = True
+        End If
+    End Sub
+
+    Private Sub GridEditingControlShowing_MaskWebhook(sender As Object, e As DataGridViewEditingControlShowingEventArgs)
+        Dim textBox = TryCast(e.Control, TextBox)
+        If textBox Is Nothing Then Return
+        Dim cell = DataGridView1.CurrentCell
+        If cell IsNot Nothing AndAlso DataGridView1.Columns(cell.ColumnIndex).Name = "WebHookURL" Then
+            textBox.UseSystemPasswordChar = True
+            textBox.Text = Convert.ToString(cell.Value)
+        Else
+            textBox.UseSystemPasswordChar = False
+        End If
+    End Sub
+
+    ' ------------------------------------------------------------------
+    ' 送信ディスパッチ (遅延送信 → ワールド名解決 → 送信先ごとに送信)
+    ' ------------------------------------------------------------------
+    Friend Async Function DispatchImageAsync(imagePath As String) As Task
+        If DelaySeconds > 0 Then
+            Dim pending = delayedScheduler.Schedule(imagePath, DelaySeconds)
+            InvokeIfRequired(Sub()
+                                 ListBox1.Items.Add(GetLocalizedString("DelayedSendQueuedMessage") &
+                                     ": " & Path.GetFileName(imagePath) & " (" & DelaySeconds & "s)")
+                                 RefreshPendingUI()
+                             End Sub)
+            Return
+        End If
+        Await SendImageNowAsync(imagePath)
+    End Function
+
+    Friend Async Function SendImageNowAsync(imagePath As String) As Task
+        Dim worldName As String = ResolveCurrentWorldName()
+        If String.IsNullOrEmpty(worldName) Then
+            ' ワールド名が取れなくても写真を捨てない: キューへ入れて手動再送に委ねる
+            For Each dest In CollectEnabledDestinations()
+                EnqueueFailure(imagePath, String.Empty, dest,
+                    New SendResult With {.Success = False, .Kind = SendFailureKind.NeedsConfirmation,
+                                         .Message = "WorldNameNotDetected"})
+            Next
+            Return
+        End If
+
+        For Each dest In CollectEnabledDestinations()
+            Dim context As New SendContext With {
+                .WebhookUrl = dest.WebhookUrl,
+                .ServerName = dest.ServerName,
+                .WorldName = worldName,
+                .CaptureTime = File.GetCreationTime(imagePath)}
+            context.ImagePaths.Add(imagePath)
+            Await SendWithQueueAsync(context)
+        Next
+    End Function
+
+    ''' <summary>送信し、失敗したら永続リトライキューへ入れる。</summary>
+    Friend Async Function SendWithQueueAsync(context As SendContext) As Task(Of SendResult)
+        Dim result As SendResult = Await SendToDiscordCoreAsync(context)
+        If Not result.Success Then
+            For Each imagePath In context.ImagePaths
+                EnqueueFailure(imagePath, context.WorldName,
+                    New SendDestination With {.ServerName = context.ServerName,
+                                              .WebhookUrl = context.WebhookUrl}, result)
+            Next
+        End If
+        Return result
+    End Function
+
+    Private Sub EnqueueFailure(imagePath As String, worldName As String,
+                               dest As SendDestination, result As SendResult)
+        retryQueue.Enqueue(imagePath, worldName, dest.ServerName, dest.WebhookUrl, result)
+        InvokeIfRequired(Sub()
+                             ListBox1.Items.Add(GetLocalizedString("RetryQueuedMessage") &
+                                 ": " & dest.ServerName & " - " & Path.GetFileName(imagePath))
+                             RefreshQueueUI()
+                         End Sub)
+    End Sub
+
+    ''' <summary>グリッドで ON の送信先 (平文 URL)。</summary>
+    Friend Function CollectEnabledDestinations() As List(Of SendDestination)
+        Dim result As New List(Of SendDestination)
+        For Each row As DataGridViewRow In DataGridView1.Rows
+            If Not row.IsNewRow AndAlso row.Cells("onoff").Value IsNot Nothing AndAlso
+               CBool(row.Cells("onoff").Value) Then
+                Dim url As String = WebhookSecretProtector.Unprotect(
+                    Convert.ToString(row.Cells("WebHookURL").Value))
+                If Not String.IsNullOrWhiteSpace(url) Then
+                    result.Add(New SendDestination With {
+                        .ServerName = Convert.ToString(row.Cells("servername").Value),
+                        .WebhookUrl = url})
+                End If
+            End If
+        Next
+        Return result
+    End Function
+
+    ''' <summary>最新の VRChat ログから現在のワールド名を得る。</summary>
+    Friend Function ResolveCurrentWorldName() As String
+        Dim baseLogFolder As String = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData).Replace("Local", "LocalLow"),
+            "VRChat", "VRChat")
+        If Not Directory.Exists(baseLogFolder) Then
+            InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("LogFolderNotFoundMessage") & ": " & baseLogFolder))
+            Return String.Empty
+        End If
+        Dim logFiles = Directory.GetFiles(baseLogFolder, "output_log_*.txt", SearchOption.AllDirectories)
+        If logFiles.Length = 0 Then
+            InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("LogFilesNotFoundMessage")))
+            Return String.Empty
+        End If
+        Dim latestLogFile = logFiles.OrderByDescending(Function(f) New FileInfo(f).LastWriteTime).FirstOrDefault()
+        If latestLogFile Is Nothing Then Return String.Empty
+        Return ExtractWorldNameFromLog(latestLogFile)
+    End Function
+
+    ''' <summary>最新の VRChat ログファイルパス (Pro 版のログ解析用)。</summary>
+    Friend Function LatestVrChatLogPath() As String
+        Dim baseLogFolder As String = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData).Replace("Local", "LocalLow"),
+            "VRChat", "VRChat")
+        If Not Directory.Exists(baseLogFolder) Then Return String.Empty
+        Dim logFiles = Directory.GetFiles(baseLogFolder, "output_log_*.txt", SearchOption.AllDirectories)
+        If logFiles.Length = 0 Then Return String.Empty
+        Return logFiles.OrderByDescending(Function(f) New FileInfo(f).LastWriteTime).FirstOrDefault()
+    End Function
+
+    ' ------------------------------------------------------------------
+    ' 定期処理: 遅延送信の期限到来 + リトライキューの自動再送
+    ' ------------------------------------------------------------------
+    Private Async Sub SendControlTimer_Tick(sender As Object, e As EventArgs)
+        Dim due = delayedScheduler.TakeDue(DateTime.UtcNow)
+        If due.Count > 0 Then
+            RefreshPendingUI()
+            For Each pending In due
+                Await SendImageNowAsync(pending.ImagePath)
+            Next
+        ElseIf delayedScheduler.Count > 0 Then
+            RefreshPendingUI() ' 残り秒数の表示更新
+        End If
+
+        Await ProcessRetryQueueAsync()
+    End Sub
+
+    ''' <summary>
+    ''' 自動再送 (Retryable のみ)。NeedsConfirmation / Permanent は
+    ''' 二重投稿・無駄な再送を避けるため自動では送らない。
+    ''' </summary>
+    Friend Async Function ProcessRetryQueueAsync() As Task
+        If queueProcessing Then Return
+        Dim dueItems = retryQueue.DueItems(DateTime.UtcNow)
+        If dueItems.Count = 0 Then Return
+
+        queueProcessing = True
+        Try
+            For Each item In dueItems
+                If Not File.Exists(item.ImagePath) Then
+                    retryQueue.Remove(item)
+                    Continue For
+                End If
+                Dim worldName As String = item.WorldName
+                If String.IsNullOrEmpty(worldName) Then worldName = ResolveCurrentWorldName()
+                If String.IsNullOrEmpty(worldName) Then Continue For
+
+                Dim context As New SendContext With {
+                    .WebhookUrl = item.WebhookUrl,
+                    .ServerName = item.ServerName,
+                    .WorldName = worldName,
+                    .CaptureTime = File.GetCreationTime(item.ImagePath)}
+                context.ImagePaths.Add(item.ImagePath)
+
+                Dim result As SendResult = Await SendToDiscordCoreAsync(context)
+                If result.Success Then
+                    retryQueue.MarkSuccess(item)
+                Else
+                    retryQueue.MarkFailure(item, result)
+                End If
+            Next
+        Finally
+            queueProcessing = False
+            InvokeIfRequired(AddressOf RefreshQueueUI)
+        End Try
+    End Function
+
+    ' ------------------------------------------------------------------
+    ' UI イベント: 遅延キャンセル / 手動再送 / キュー消去
+    ' ------------------------------------------------------------------
+    Private Sub BtnCancelPending_Click(sender As Object, e As EventArgs)
+        Dim snapshot = delayedScheduler.Snapshot()
+        Dim index As Integer = lstPendingSends.SelectedIndex
+        If index >= 0 AndAlso index < snapshot.Count Then
+            If delayedScheduler.Cancel(snapshot(index).Id) Then
+                ListBox1.Items.Add(GetLocalizedString("DelayedSendCancelledMessage") &
+                    ": " & Path.GetFileName(snapshot(index).ImagePath))
+            End If
+        Else
+            Dim cancelled As Integer = delayedScheduler.CancelAll()
+            If cancelled > 0 Then
+                ListBox1.Items.Add(GetLocalizedString("DelayedSendCancelledMessage") & ": " & cancelled)
+            End If
+        End If
+        RefreshPendingUI()
+    End Sub
+
+    Private Async Sub BtnManualResend_Click(sender As Object, e As EventArgs)
+        If retryQueue.Count = 0 Then Return
+        ' 投稿済みの可能性がある項目を含むため、確認してから送る (二重投稿対策)
+        Dim answer = MessageBox.Show(GetLocalizedString("ManualResendConfirmMessage"),
+                                     GetLocalizedString("RetryQueueTitle"),
+                                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning)
+        If answer <> DialogResult.Yes Then Return
+
+        For Each item In retryQueue.Snapshot()
+            If Not File.Exists(item.ImagePath) Then
+                retryQueue.Remove(item)
+                Continue For
+            End If
+            Dim worldName As String = item.WorldName
+            If String.IsNullOrEmpty(worldName) Then worldName = ResolveCurrentWorldName()
+            If String.IsNullOrEmpty(worldName) Then Continue For
+
+            Dim context As New SendContext With {
+                .WebhookUrl = item.WebhookUrl,
+                .ServerName = item.ServerName,
+                .WorldName = worldName,
+                .CaptureTime = File.GetCreationTime(item.ImagePath)}
+            context.ImagePaths.Add(item.ImagePath)
+
+            Dim result As SendResult = Await SendToDiscordCoreAsync(context)
+            If result.Success Then
+                retryQueue.MarkSuccess(item)
+            Else
+                retryQueue.MarkFailure(item, result)
+            End If
+        Next
+        RefreshQueueUI()
+    End Sub
+
+    Private Sub BtnClearQueue_Click(sender As Object, e As EventArgs)
+        If retryQueue.Count = 0 Then Return
+        Dim answer = MessageBox.Show(GetLocalizedString("ClearQueueConfirmMessage"),
+                                     GetLocalizedString("RetryQueueTitle"),
+                                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning)
+        If answer <> DialogResult.Yes Then Return
+        retryQueue.Clear()
+        RefreshQueueUI()
+    End Sub
+
+    Private Sub RefreshPendingUI()
+        If lstPendingSends Is Nothing Then Return
+        lstPendingSends.Items.Clear()
+        Dim now As DateTime = DateTime.UtcNow
+        For Each pending In delayedScheduler.Snapshot()
+            lstPendingSends.Items.Add(Path.GetFileName(pending.ImagePath) &
+                " (" & pending.RemainingSeconds(now) & "s)")
+        Next
+    End Sub
+
+    Private Sub RefreshQueueUI()
+        If lstRetryQueue Is Nothing OrElse lblQueueCount Is Nothing Then Return
+        lblQueueCount.Text = GetLocalizedString("QueueCountLabel").Replace("{0}", retryQueue.Count.ToString())
+        lstRetryQueue.Items.Clear()
+        For Each item In retryQueue.Snapshot()
+            lstRetryQueue.Items.Add(item.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") &
+                "  " & item.ServerName & "  " & Path.GetFileName(item.ImagePath) &
+                "  [" & item.Kind.ToString() & "]")
+        Next
+    End Sub
+
+    ' ------------------------------------------------------------------
+    ' プロファイル (decision30)
+    ' ------------------------------------------------------------------
+    Private Sub RefreshProfileCombo()
+        If cmbProfile Is Nothing Then Return
+        Dim activeName As String = config.AppSettings.Settings("ActiveProfile")?.Value
+        cmbProfile.Items.Clear()
+        For Each profile In profileStore.Snapshot()
+            cmbProfile.Items.Add(profile.Name)
+        Next
+        If Not String.IsNullOrEmpty(activeName) AndAlso cmbProfile.Items.Contains(activeName) Then
+            cmbProfile.SelectedItem = activeName
+        ElseIf cmbProfile.Items.Count > 0 Then
+            cmbProfile.SelectedIndex = 0
+        End If
+    End Sub
+
+    Private Function CaptureGridAsProfile(name As String) As SendProfile
+        Dim profile As New SendProfile With {.Name = name}
+        For Each row As DataGridViewRow In DataGridView1.Rows
+            If Not row.IsNewRow Then
+                Dim profileRow As New SendProfileRow With {
+                    .OnOff = row.Cells("onoff").Value IsNot Nothing AndAlso CBool(row.Cells("onoff").Value),
+                    .ServerName = Convert.ToString(row.Cells("servername").Value)}
+                profileRow.WebhookUrl = WebhookSecretProtector.Unprotect(
+                    Convert.ToString(row.Cells("WebHookURL").Value))
+                profile.Rows.Add(profileRow)
+            End If
+        Next
+        Return profile
+    End Function
+
+    Private Sub BtnProfileApply_Click(sender As Object, e As EventArgs)
+        If cmbProfile.SelectedItem Is Nothing Then Return
+        Dim profile = profileStore.Find(cmbProfile.SelectedItem.ToString())
+        If profile Is Nothing Then Return
+
+        Dim dataTable As New DataTable()
+        dataTable.Columns.Add("onoff", GetType(Boolean))
+        dataTable.Columns.Add("servername", GetType(String))
+        dataTable.Columns.Add("WebHookURL", GetType(String))
+        For Each profileRow In profile.Rows
+            Dim dataRow = dataTable.NewRow()
+            dataRow("onoff") = profileRow.OnOff
+            dataRow("servername") = profileRow.ServerName
+            dataRow("WebHookURL") = profileRow.WebhookUrl
+            dataTable.Rows.Add(dataRow)
+        Next
+        DataGridView1.DataSource = dataTable
+        UpdateDataGridViewLanguage()
+        SaveDataGridView()
+        SaveSettings("ActiveProfile", profile.Name)
+        ListBox1.Items.Add(GetLocalizedString("ProfileAppliedMessage") & ": " & profile.Name)
+    End Sub
+
+    Private Sub BtnProfileSave_Click(sender As Object, e As EventArgs)
+        Dim name As String = txtProfileName.Text.Trim()
+        If String.IsNullOrEmpty(name) AndAlso cmbProfile.SelectedItem IsNot Nothing Then
+            name = cmbProfile.SelectedItem.ToString()
+        End If
+        If String.IsNullOrEmpty(name) Then Return
+        profileStore.Upsert(CaptureGridAsProfile(name))
+        RefreshProfileCombo()
+        cmbProfile.SelectedItem = name
+        ListBox1.Items.Add(GetLocalizedString("ProfileSavedMessage") & ": " & name)
+    End Sub
+
+    Private Sub BtnProfileDelete_Click(sender As Object, e As EventArgs)
+        If cmbProfile.SelectedItem Is Nothing Then Return
+        Dim name As String = cmbProfile.SelectedItem.ToString()
+        If profileStore.Delete(name) Then
+            RefreshProfileCombo()
+            ListBox1.Items.Add(GetLocalizedString("ProfileDeletedMessage") & ": " & name)
+        End If
+    End Sub
+
+End Class

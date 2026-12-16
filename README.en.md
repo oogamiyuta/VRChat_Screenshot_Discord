@@ -26,7 +26,10 @@ The paid Pro version (burst shots in one post, resend queue, multiple webhook sw
 - Reads the world name from the VRChat log and attaches it as an embed with the capture time
 - Waits for the file write to finish before sending, so partially written screenshots are never posted
 - Register multiple destination webhooks and toggle each row on or off
-- Optional compression for images over 10MB (Discord size limit)
+- Images over 10MB are automatically JPEG-converted and resized to fit Discord's attachment limit (when compression is on)
+- Failed sends are kept in a persistent retry queue: failures that certainly did not post (429, connection errors) retry automatically, while possibly-posted failures (5xx, timeouts) wait for manual resend to avoid duplicates
+- Webhook URLs are stored encrypted with Windows DPAPI and masked on screen (legacy plaintext settings migrate automatically)
+- Destination profiles and delayed sending with a cancel grace period (Send Settings tab)
 - UI available in Japanese, English, Korean, and Chinese
 - Checks GitHub for the latest version on startup
 
@@ -41,7 +44,7 @@ The paid edition adds burst grouping (several shots taken in quick succession co
 - VRChat (its log files are used to detect the world name)
 - A Discord server webhook URL
 
-Current version: 1.3.1.0
+Current version: 1.4.0.0
 
 ## Installation
 

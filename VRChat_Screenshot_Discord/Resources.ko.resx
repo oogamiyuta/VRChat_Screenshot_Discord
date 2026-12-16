@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -224,5 +224,71 @@
   </data>
   <data name="FileNotReadyMessage" xml:space="preserve">
     <value>파일 쓰기가 끝나지 않아 전송을 건너뛰었습니다</value>
+  </data>
+  <data name="SendControlTabTitle" xml:space="preserve">
+    <value>전송 설정</value>
+  </data>
+  <data name="ProfileLabel" xml:space="preserve">
+    <value>전송 대상 프로필</value>
+  </data>
+  <data name="ProfileNameLabel" xml:space="preserve">
+    <value>프로필 이름</value>
+  </data>
+  <data name="ProfileApplyButton" xml:space="preserve">
+    <value>적용</value>
+  </data>
+  <data name="ProfileSaveButton" xml:space="preserve">
+    <value>현재 전송 대상 저장</value>
+  </data>
+  <data name="ProfileDeleteButton" xml:space="preserve">
+    <value>삭제</value>
+  </data>
+  <data name="DelaySecondsLabel" xml:space="preserve">
+    <value>전송 지연(초, 0=즉시)</value>
+  </data>
+  <data name="PendingSendTitle" xml:space="preserve">
+    <value>전송 대기(유예 중)</value>
+  </data>
+  <data name="CancelPendingButton" xml:space="preserve">
+    <value>취소</value>
+  </data>
+  <data name="RetryQueueTitle" xml:space="preserve">
+    <value>재전송 대기열</value>
+  </data>
+  <data name="QueueCountLabel" xml:space="preserve">
+    <value>대기 건수: {0}</value>
+  </data>
+  <data name="ManualResendButton" xml:space="preserve">
+    <value>수동 재전송</value>
+  </data>
+  <data name="ClearQueueButton" xml:space="preserve">
+    <value>대기열 지우기</value>
+  </data>
+  <data name="DelayedSendQueuedMessage" xml:space="preserve">
+    <value>지연 전송을 예약했습니다</value>
+  </data>
+  <data name="DelayedSendCancelledMessage" xml:space="preserve">
+    <value>지연 전송을 취소했습니다</value>
+  </data>
+  <data name="RetryQueuedMessage" xml:space="preserve">
+    <value>전송에 실패하여 재전송 대기열에 넣었습니다</value>
+  </data>
+  <data name="ManualResendConfirmMessage" xml:space="preserve">
+    <value>대기열의 사진을 재전송합니다. 이미 게시된 것이 있으면 중복 게시될 수 있습니다. Discord를 확인했습니까?</value>
+  </data>
+  <data name="ClearQueueConfirmMessage" xml:space="preserve">
+    <value>재전송 대기열을 지우겠습니까? 대기 중인 사진은 전송되지 않습니다.</value>
+  </data>
+  <data name="ProfileAppliedMessage" xml:space="preserve">
+    <value>프로필을 적용했습니다</value>
+  </data>
+  <data name="ProfileSavedMessage" xml:space="preserve">
+    <value>프로필을 저장했습니다</value>
+  </data>
+  <data name="ProfileDeletedMessage" xml:space="preserve">
+    <value>프로필을 삭제했습니다</value>
+  </data>
+  <data name="WatchingStoppedMessage" xml:space="preserve">
+    <value>감시를 중지했습니다</value>
   </data>
 </root>

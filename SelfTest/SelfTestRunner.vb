@@ -1,4 +1,4 @@
-Imports System.Net
+﻿Imports System.Net
 Imports System.Net.Http
 Imports System.Net.Sockets
 Imports System.Text
@@ -23,6 +23,9 @@ Module SelfTestRunner
     End Sub
 
     Private Async Function RunAllAsync() As Task
+        Dim feature = FeatureSelfTests.Run()
+        passed += feature.Passed
+        failed += feature.Failed
         Await CaseServerErrorNoRetry()
         Await CaseRequestTimeoutRetry()
         Await CaseRateLimitHonorsRetryAfter()

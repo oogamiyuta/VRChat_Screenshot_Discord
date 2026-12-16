@@ -1,0 +1,266 @@
+﻿Imports System.Drawing
+Imports System.Drawing.Imaging
+Imports System.IO
+Imports System.Net
+Imports System.Net.Http
+Imports System.Net.Sockets
+Imports Polly.Timeout
+
+''' <summary>
+''' decision15/25/26/30 のセルフテスト (モック/一時ファイルのみ、実Discordへ送信しない)。
+''' DPAPI暗号化・永続リトライキュー・画像変換・遅延送信・プロファイル・PNG完了検知。
+''' </summary>
+Module FeatureSelfTests
+
+    Private passed As Integer = 0
+    Private failed As Integer = 0
+
+    Public Function Run() As (Passed As Integer, Failed As Integer)
+        Dim tempRoot As String = Path.Combine(Path.GetTempPath(),
+            "vsd-selftest-" & Guid.NewGuid().ToString("N"))
+        Directory.CreateDirectory(tempRoot)
+        Try
+            TestSecretProtector()
+            TestClassification()
+            TestRetryQueue(tempRoot)
+            TestDelayedScheduler()
+            TestProfileStore(tempRoot)
+            TestPngCompleteness(tempRoot)
+            TestImagePreparer(tempRoot)
+        Finally
+            Try
+                Directory.Delete(tempRoot, True)
+            Catch
+            End Try
+        End Try
+        Return (passed, failed)
+    End Function
+
+    Private Sub Check(name As String, condition As Boolean, detail As String)
+        If condition Then
+            passed += 1
+            Console.WriteLine($"PASS: {name} ({detail})")
+        Else
+            failed += 1
+            Console.WriteLine($"FAIL: {name} ({detail})")
+        End If
+    End Sub
+
+    Private Const SampleWebhook As String =
+        "https://discord.com/api/webhooks/123456789012345678/abcdefSECRETtokenXYZ"
+
+    Private Sub TestSecretProtector()
+        Dim protectedValue As String = WebhookSecretProtector.Protect(SampleWebhook)
+        Check("DPAPI暗号化で平文が残らない",
+              protectedValue.StartsWith(WebhookSecretProtector.ProtectedPrefix) AndAlso
+              Not protectedValue.Contains("SECRET"),
+              "prefix=" & protectedValue.Substring(0, Math.Min(9, protectedValue.Length)))
+        Check("DPAPI復号で元に戻る",
+              WebhookSecretProtector.Unprotect(protectedValue) = SampleWebhook, "roundtrip")
+        Check("DPAPI暗号化は冪等",
+              WebhookSecretProtector.Protect(protectedValue) = protectedValue, "idempotent")
+        Check("旧形式の平文はそのまま読める(移行)",
+              WebhookSecretProtector.Unprotect(SampleWebhook) = SampleWebhook, "plaintext passthrough")
+        Check("壊れた暗号文は空文字になる",
+              WebhookSecretProtector.Unprotect(WebhookSecretProtector.ProtectedPrefix & "!!!") = String.Empty,
+              "broken -> empty")
+        Dim masked As String = WebhookSecretProtector.MaskForDisplay(SampleWebhook)
+        Check("マスク表示は末尾4文字のみ",
+              masked = "********nXYZ" AndAlso Not masked.Contains("SECRET"), masked)
+        Check("同一性ハッシュは安定しURLを含まない",
+              WebhookSecretProtector.IdentityHash(SampleWebhook) =
+              WebhookSecretProtector.IdentityHash(SampleWebhook) AndAlso
+              Not WebhookSecretProtector.IdentityHash(SampleWebhook).Contains("discord"),
+              "hash")
+    End Sub
+
+    Private Sub TestClassification()
+        Check("429は自動再送可",
+              SendResult.ClassifyHttpStatus(HttpStatusCode.TooManyRequests) = SendFailureKind.Retryable, "429")
+        Check("408は自動再送可",
+              SendResult.ClassifyHttpStatus(HttpStatusCode.RequestTimeout) = SendFailureKind.Retryable, "408")
+        Check("500は要確認(自動再送しない)",
+              SendResult.ClassifyHttpStatus(HttpStatusCode.InternalServerError) = SendFailureKind.NeedsConfirmation, "500")
+        Check("404は恒久的失敗",
+              SendResult.ClassifyHttpStatus(HttpStatusCode.NotFound) = SendFailureKind.Permanent, "404")
+        Check("タイムアウトは要確認",
+              SendResult.ClassifyException(New TimeoutRejectedException()) = SendFailureKind.NeedsConfirmation, "timeout")
+        Check("接続拒否は自動再送可",
+              SendResult.ClassifyException(New HttpRequestException("refused",
+                  New SocketException(CInt(SocketError.ConnectionRefused)))) = SendFailureKind.Retryable,
+              "conn refused")
+        Check("結果不明の例外は要確認",
+              SendResult.ClassifyException(New HttpRequestException("lost",
+                  New SocketException(CInt(SocketError.ConnectionReset)))) = SendFailureKind.NeedsConfirmation,
+              "conn reset")
+    End Sub
+
+    Private Sub TestRetryQueue(tempRoot As String)
+        Dim imagePath As String = Path.Combine(tempRoot, "shot.png")
+        File.WriteAllBytes(imagePath, New Byte() {1, 2, 3, 4})
+        Dim queuePath As String = Path.Combine(tempRoot, "RetryQueue.json")
+        Dim queue As New PersistentRetryQueue(queuePath)
+        Dim now As DateTime = DateTime.UtcNow
+
+        Dim retryable = SendResult.FromHttpStatus(HttpStatusCode.TooManyRequests)
+        Dim item = queue.Enqueue(imagePath, "WorldA", "server1", SampleWebhook, retryable, now)
+        Check("キューへ入る", queue.Count = 1, "count=" & queue.Count)
+
+        Dim dup = queue.Enqueue(imagePath, "WorldA", "server1", SampleWebhook, retryable, now)
+        Check("同じ写真×送信先は二重に入らない",
+              queue.Count = 1 AndAlso dup.Id = item.Id, "dedup")
+
+        Dim fileText As String = File.ReadAllText(queuePath)
+        Check("キューファイルに平文Webhookが残らない",
+              Not fileText.Contains("SECRET") AndAlso fileText.Contains("dpapi:v1:"), "protected in file")
+
+        Check("期限前は自動再送対象でない",
+              queue.DueItems(now).Count = 0, "not due yet")
+        Check("期限到来で自動再送対象になる",
+              queue.DueItems(now.AddMinutes(2)).Count = 1, "due")
+
+        ' 5xx は要確認として入り、自動再送対象にならない
+        Dim image2 As String = Path.Combine(tempRoot, "shot2.png")
+        File.WriteAllBytes(image2, New Byte() {5, 6, 7})
+        Dim needsItem = queue.Enqueue(image2, "WorldA", "server1", SampleWebhook,
+            SendResult.FromHttpStatus(HttpStatusCode.InternalServerError), now)
+        Check("5xxは要確認で自動再送されない",
+              needsItem.Kind = SendFailureKind.NeedsConfirmation AndAlso
+              queue.DueItems(now.AddHours(2)).All(Function(i) i.Id <> needsItem.Id),
+              "needs confirmation")
+
+        ' 永続化: 再読み込みで残る
+        Dim reloaded As New PersistentRetryQueue(queuePath)
+        reloaded.Load()
+        Check("再起動後もキューが残る", reloaded.Count = 2, "count=" & reloaded.Count)
+        Check("復号してWebhookを取り出せる",
+              reloaded.Snapshot()(0).WebhookUrl = SampleWebhook, "unprotect")
+
+        ' バックオフと上限
+        Dim target = reloaded.Snapshot().First(Function(i) i.Id = item.Id)
+        For i As Integer = 1 To PersistentRetryQueue.MaxAutoAttempts
+            reloaded.MarkFailure(target, retryable, now)
+        Next
+        Check("上限到達で自動再送を止める",
+              target.Kind = SendFailureKind.NeedsConfirmation AndAlso Not target.IsAutoRetryable,
+              "attempts=" & target.Attempts)
+
+        reloaded.MarkSuccess(target)
+        Check("成功でキューから消える", reloaded.Count = 1, "count=" & reloaded.Count)
+    End Sub
+
+    Private Sub TestDelayedScheduler()
+        Dim scheduler As New DelayedSendScheduler()
+        Dim now As DateTime = DateTime.UtcNow
+        Dim pending = scheduler.Schedule("C:\pics\a.png", 10, now)
+        Check("遅延予約できる", scheduler.Count = 1 AndAlso pending.RemainingSeconds(now) = 10,
+              "remaining=" & pending.RemainingSeconds(now))
+        Dim dup = scheduler.Schedule("C:\pics\a.png", 10, now)
+        Check("同じ画像は二重予約しない", scheduler.Count = 1 AndAlso dup.Id = pending.Id, "dedup")
+        Check("期限前は取り出せない", scheduler.TakeDue(now.AddSeconds(5)).Count = 0, "not due")
+        Check("キャンセルできる", scheduler.Cancel(pending.Id) AndAlso scheduler.Count = 0, "cancel")
+
+        scheduler.Schedule("C:\pics\b.png", 5, now)
+        scheduler.Schedule("C:\pics\c.png", 30, now)
+        Dim due = scheduler.TakeDue(now.AddSeconds(10))
+        Check("期限到来分だけ取り出す", due.Count = 1 AndAlso scheduler.Count = 1,
+              "due=" & due.Count)
+        Check("全キャンセルできる", scheduler.CancelAll() = 1 AndAlso scheduler.Count = 0, "cancel all")
+    End Sub
+
+    Private Sub TestProfileStore(tempRoot As String)
+        Dim storePath As String = Path.Combine(tempRoot, "SendProfiles.json")
+        Dim store As New SendProfileStore(storePath)
+        Dim profile As New SendProfile With {.Name = "自宅"}
+        Dim row As New SendProfileRow With {.OnOff = True, .ServerName = "server1"}
+        row.WebhookUrl = SampleWebhook
+        profile.Rows.Add(row)
+        store.Upsert(profile)
+
+        Dim fileText As String = File.ReadAllText(storePath)
+        Check("プロファイルに平文Webhookが残らない",
+              Not fileText.Contains("SECRET") AndAlso fileText.Contains("dpapi:v1:"), "protected")
+
+        Dim reloaded As New SendProfileStore(storePath)
+        reloaded.Load()
+        Check("プロファイルを読み戻せる",
+              reloaded.Find("自宅") IsNot Nothing AndAlso
+              reloaded.Find("自宅").Rows(0).WebhookUrl = SampleWebhook, "reload")
+
+        ' 平文が混ざった旧形式ファイルの移行
+        Dim legacyPath As String = Path.Combine(tempRoot, "LegacyProfiles.json")
+        File.WriteAllText(legacyPath,
+            "[{""Name"":""旧"",""Rows"":[{""OnOff"":true,""ServerName"":""s"",""WebhookUrlProtected"":""" &
+            SampleWebhook & """}]}]")
+        Dim legacy As New SendProfileStore(legacyPath)
+        legacy.Load()
+        Check("平文混入を検知する", legacy.MigrationNeeded, "migration needed")
+        legacy.Save()
+        Check("保存で暗号化へ移行する",
+              Not File.ReadAllText(legacyPath).Contains("SECRET"), "migrated")
+    End Sub
+
+    Private Sub TestPngCompleteness(tempRoot As String)
+        Dim pngPath As String = Path.Combine(tempRoot, "complete.png")
+        Using bitmap As New Bitmap(64, 64)
+            bitmap.Save(pngPath, ImageFormat.Png)
+        End Using
+        Check("完成PNGは完了判定になる", FileReadyWaiter.IsPngComplete(pngPath), "complete")
+
+        Dim bytes As Byte() = File.ReadAllBytes(pngPath)
+        Dim truncatedPath As String = Path.Combine(tempRoot, "truncated.png")
+        File.WriteAllBytes(truncatedPath, bytes.Take(bytes.Length - 20).ToArray())
+        Check("途中で切れたPNGは未完了判定になる",
+              Not FileReadyWaiter.IsPngComplete(truncatedPath), "truncated")
+
+        Dim textPath As String = Path.Combine(tempRoot, "notpng.bin")
+        File.WriteAllBytes(textPath, New Byte() {1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+                                                 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21})
+        Check("PNG以外は従来判定(True)", FileReadyWaiter.IsPngComplete(textPath), "non-png")
+    End Sub
+
+    Private Sub TestImagePreparer(tempRoot As String)
+        ' ノイズ画像 (圧縮が効きにくい) を作る
+        Dim pngPath As String = Path.Combine(tempRoot, "noise.png")
+        Dim random As New Random(42)
+        Using bitmap As New Bitmap(1600, 1200)
+            For y As Integer = 0 To bitmap.Height - 1 Step 2
+                For x As Integer = 0 To bitmap.Width - 1 Step 2
+                    Dim c As Color = Color.FromArgb(random.Next(256), random.Next(256), random.Next(256))
+                    bitmap.SetPixel(x, y, c)
+                    If x + 1 < bitmap.Width Then bitmap.SetPixel(x + 1, y, c)
+                    If y + 1 < bitmap.Height Then bitmap.SetPixel(x, y + 1, c)
+                    If x + 1 < bitmap.Width AndAlso y + 1 < bitmap.Height Then bitmap.SetPixel(x + 1, y + 1, c)
+                Next
+            Next
+            bitmap.Save(pngPath, ImageFormat.Png)
+        End Using
+        Dim originalSize As Long = New FileInfo(pngPath).Length
+        Check("テスト用PNGが上限より大きい", originalSize > 200 * 1024, "size=" & originalSize)
+
+        Dim prepared = DiscordImagePreparer.Prepare(pngPath, 200 * 1024, True)
+        Check("上限以下へJPEG変換される",
+              prepared.WasConverted AndAlso prepared.Bytes.LongLength <= 200 * 1024,
+              "bytes=" & prepared.Bytes.LongLength)
+        Check("変換時は拡張子が.jpgになる",
+              prepared.FileName.EndsWith(".jpg") AndAlso prepared.ContentType = "image/jpeg",
+              prepared.FileName)
+        Check("JPEGマジックナンバーである",
+              prepared.Bytes(0) = &HFF AndAlso prepared.Bytes(1) = &HD8, "jpeg magic")
+
+        ' 極小上限ではリサイズまで行われる
+        Dim tiny = DiscordImagePreparer.Prepare(pngPath, 20 * 1024, True)
+        Check("極小上限ではリサイズして収める",
+              tiny.Bytes.LongLength <= 20 * 1024 AndAlso tiny.Width < 1600,
+              $"bytes={tiny.Bytes.LongLength}, width={tiny.Width}")
+
+        Dim off = DiscordImagePreparer.Prepare(pngPath, 200 * 1024, False)
+        Check("圧縮OFFでは原画のまま",
+              Not off.WasConverted AndAlso off.Bytes.LongLength = originalSize, "compression off")
+
+        Dim under = DiscordImagePreparer.Prepare(pngPath, originalSize + 1024, True)
+        Check("上限以下では原画のまま",
+              Not under.WasConverted AndAlso under.FileName.EndsWith(".png"), "under limit")
+    End Sub
+
+End Module
