@@ -12,9 +12,9 @@
     <RepositoryUrl>https://github.com/oogamiyuta/VRChat_Screenshot_Discord.git</RepositoryUrl>
     <NeutralLanguage>ja-JP</NeutralLanguage>
     <Authors>大狼ユタ</Authors>
-    <AssemblyVersion>1.3.1.0</AssemblyVersion>
-    <FileVersion>1.3.1.0</FileVersion>
-    <Version>1.3.1</Version>
+    <AssemblyVersion>1.3.2.0</AssemblyVersion>
+    <FileVersion>1.3.2.0</FileVersion>
+    <Version>1.3.2</Version>
   </PropertyGroup>
 
   <ItemGroup>
