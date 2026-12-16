@@ -1,5 +1,5 @@
-﻿Imports System.Configuration
-Imports System.Drawing.Imaging
+﻿Imports System.ComponentModel
+Imports System.Configuration
 Imports System.IO
 Imports System.Net.Http
 Imports System.Reflection
@@ -21,6 +21,14 @@ Public Class Form1
     Private hasUserResizedWidth As Boolean = False
     Private baseFormWidth As Integer = 0
     Private latestGitHubVersion As String = String.Empty
+
+    ' Pro版フック (共通コード側は受け口だけ用意し、実体はPro版が差し込む)。
+    ' ProSendHook: 送信直前に文脈を調整する (フォーラム投稿先・追加Embed等)。
+    ' ProAfterSend: 送信結果を受け取る (アーカイブ・スレッドID記録等)。
+    <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
+    Friend Property ProSendHook As Func(Of SendContext, SendContext)
+    <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
+    Friend Property ProAfterSend As Action(Of SendContext, SendResult)
 
     Private Sub Form1_Load(sender As Object, e As EventArgs) Handles MyBase.Load
         isInitializing = True
@@ -55,6 +63,9 @@ Public Class Form1
 
             ' DataGridViewの内容をロード
             LoadDataGridView()
+
+            ' 送信コントロール (プロファイル/遅延送信/リトライキュー/マスク表示)
+            InitializeSendControl()
 
             ' UIを初期化（テキストおよび動的レイアウト最適化）
             UpdateUIForLanguage()
@@ -98,30 +109,42 @@ Public Class Form1
         AddHandler UpdateLinkButton.Click, AddressOf OpenUpdateLink
     End Sub
 
-    Private Async Sub Button1_Click(sender As Object, e As EventArgs) Handles Button1.Click
+    Private Sub Button1_Click(sender As Object, e As EventArgs) Handles Button1.Click
+        StartWatching()
+    End Sub
+
+    ''' <summary>監視中かどうか (Pro版のVRChat起動検知からも参照する)。</summary>
+    Friend ReadOnly Property IsWatching As Boolean
+        Get
+            Return watcher IsNot Nothing AndAlso watcher.EnableRaisingEvents
+        End Get
+    End Property
+
+    ''' <summary>
+    ''' フォルダ監視を開始する。設定が不足している場合は理由を表示して False。
+    ''' Pro版のVRChat起動検知 (decision27) からも呼ばれる。
+    ''' </summary>
+    Friend Function StartWatching() As Boolean
         Dim folderPath As String = TextBox1.Text
-        Dim webhookUrls As New List(Of String)
+        Dim destinations = CollectEnabledDestinations()
 
-        ' DataGridView1 から WebhookUrl を取得
-        For Each row As DataGridViewRow In DataGridView1.Rows
-            If Not row.IsNewRow AndAlso CBool(row.Cells("onoff").Value) Then
-                webhookUrls.Add(row.Cells("WebHookURL").Value.ToString())
-            End If
-        Next
-
-        If String.IsNullOrWhiteSpace(folderPath) OrElse webhookUrls.Count = 0 Then
+        If String.IsNullOrWhiteSpace(folderPath) OrElse destinations.Count = 0 Then
             MessageBox.Show(GetLocalizedString("FolderPathInputMessage"))
-            Return
+            Return False
         End If
 
         If Not Directory.Exists(folderPath) Then
             MessageBox.Show(GetLocalizedString("FolderNotExistMessage"))
-            Return
+            Return False
         End If
 
         SaveSettings("FolderPath", folderPath)
         ' WebhookUrl の保存は DataGridView1 の内容に基づいて行う必要があります
+        SaveDataGridView()
 
+        If watcher IsNot Nothing Then
+            watcher.Dispose()
+        End If
         watcher = New FileSystemWatcher()
         watcher.Path = folderPath
         watcher.Filter = "*.png"
@@ -131,6 +154,17 @@ Public Class Form1
         watcher.EnableRaisingEvents = True
 
         InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("StartWatchingMessage") & ": " & folderPath))
+        Return True
+    End Function
+
+    ''' <summary>フォルダ監視を停止する (Pro版のVRChat終了検知からも呼ばれる)。</summary>
+    Friend Sub StopWatching()
+        If watcher IsNot Nothing Then
+            watcher.EnableRaisingEvents = False
+            watcher.Dispose()
+            watcher = Nothing
+            InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("WatchingStoppedMessage")))
+        End If
     End Sub
 
     Private Async Sub CheckGitHubVersion()
@@ -237,43 +271,16 @@ Public Class Form1
             Return
         End If
 
-        ' 画像が追加された際にログファイルを確認し、ワールド名を抽出
         Try
             ' 書き込み中ファイルを送らないよう、PNG の書き込み完了を待ってから処理する
+            ' (サイズ安定 + IEND 終端確認: FileReadyWaiter)
             If Not Await FileReadyWaiter.WaitForFileReadyAsync(e.FullPath) Then
                 InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("FileNotReadyMessage") & ": " & e.FullPath))
                 Return
             End If
 
-            Dim baseLogFolder As String = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData).Replace("Local", "LocalLow"), "VRChat", "VRChat")
-
-            If Not Directory.Exists(baseLogFolder) Then
-                InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("LogFolderNotFoundMessage") & ": " & baseLogFolder))
-                Return
-            End If
-
-            Dim logFiles = Directory.GetFiles(baseLogFolder, "output_log_*.txt", SearchOption.AllDirectories)
-
-            If logFiles.Length = 0 Then
-                InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("LogFilesNotFoundMessage")))
-                Return
-            End If
-
-            Dim latestLogFile = logFiles.OrderByDescending(Function(f) New FileInfo(f).LastWriteTime).FirstOrDefault()
-
-            If latestLogFile IsNot Nothing Then
-                Dim worldName As String = ExtractWorldNameFromLog(latestLogFile)
-                If Not String.IsNullOrEmpty(worldName) Then
-                    ' DataGridView1 から WebhookUrl を取得して送信
-                    For Each row As DataGridViewRow In DataGridView1.Rows
-                        If Not row.IsNewRow AndAlso CBool(row.Cells("onoff").Value) Then
-                            Dim serverName As String = row.Cells("servername").Value.ToString()
-                            Dim webhookUrl As String = row.Cells("WebHookURL").Value.ToString()
-                            Await SendToDiscord(webhookUrl, worldName, e.FullPath, serverName)
-                        End If
-                    Next
-                End If
-            End If
+            ' 遅延送信 (キャンセル猶予) とリトライキューを通して送信する
+            Await DispatchImageAsync(e.FullPath)
         Catch ex As Exception
             InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("ErrorOccurredMessage") & ": " & ex.Message))
         Finally
@@ -340,6 +347,7 @@ Public Class Form1
             Compression.Text = GetLocalizedString("10MBCompression")
             TabControl1.TabPages(0).Text = GetLocalizedString("Page1")
             TabControl1.TabPages(1).Text = GetLocalizedString("Page2")
+            RefreshSendControlTexts()
             UpdateDataGridViewLanguage()
             UpdateFormTitle()
         Finally
@@ -574,127 +582,93 @@ Public Class Form1
         Return String.Empty
     End Function
 
-    Private Async Function SendToDiscord(webhookUrl As String, worldName As String, imagePath As String, serverName As String) As Task
+    ''' <summary>
+    ''' Discord Webhook へ1枚送信する中核処理。成否を SendResult で返す
+    ''' (失敗時は呼び出し側が永続リトライキューへ入れる)。
+    ''' 画像は DiscordImagePreparer で添付上限に合わせて変換する (decision26)。
+    ''' Pro版フックでフォーラム投稿先 (decision18) や追加Embed (decision28) を差し込める。
+    ''' </summary>
+    Friend Async Function SendToDiscordCoreAsync(context As SendContext) As Task(Of SendResult)
+        Dim result As SendResult
         Try
-            Dim captureTime As String = File.GetCreationTime(imagePath).ToString("yyyy-MM-dd HH:mm:ss")
+            If ProSendHook IsNot Nothing Then
+                context = ProSendHook(context)
+            End If
 
-            ' JSON形式で送信内容を構築
-            Dim jsonPayload As New With {
-                Key .content = GetLocalizedString("NewImageUploadedMessage"),
-                Key .embeds = New Object() {
+            Dim imagePath As String = context.ImagePaths(0)
+            Dim captureTime As String = context.CaptureTime.ToString("yyyy-MM-dd HH:mm:ss")
+
+            Dim fields As New List(Of Object) From {
+                New With {Key .name = GetLocalizedString("WorldNameLabel"), Key .value = context.WorldName, Key .inline = True},
+                New With {Key .name = GetLocalizedString("CaptureTimeLabel"), Key .value = captureTime, Key .inline = True}
+            }
+            For Each extra In context.ExtraEmbedFields
+                If Not String.IsNullOrEmpty(extra.Value) Then
+                    fields.Add(New With {Key .name = extra.Name, Key .value = extra.Value, Key .inline = extra.Inline})
+                End If
+            Next
+
+            Dim payload As New Dictionary(Of String, Object) From {
+                {"content", GetLocalizedString("NewImageUploadedMessage")},
+                {"embeds", New Object() {
                     New With {
                         Key .title = GetLocalizedString("ImageInformationTitle"),
-                        Key .fields = New Object() {
-                            New With {Key .name = GetLocalizedString("WorldNameLabel"), Key .value = worldName, Key .inline = True},
-                            New With {Key .name = GetLocalizedString("CaptureTimeLabel"), Key .value = captureTime, Key .inline = True}
-                        }
+                        Key .fields = fields.ToArray()
                     }
-                }
+                }}
             }
+            If Not String.IsNullOrEmpty(context.ThreadName) Then
+                ' フォーラムチャンネルへ日付別スレッドを新規作成して投稿 (Pro版)
+                payload("thread_name") = context.ThreadName
+            End If
 
-            Dim jsonString As String = JsonConvert.SerializeObject(jsonPayload)
-            Dim content = New StringContent(jsonString, Encoding.UTF8, "application/json")
+            Dim prepared = DiscordImagePreparer.Prepare(
+                imagePath, DiscordImagePreparer.DiscordFileSizeLimitBytes, Compression.Checked)
 
-            ' リクエストの作成
             Dim boundary As String = "----WebKitFormBoundary" & DateTime.Now.Ticks.ToString("x")
-            Dim multipartContent = New MultipartFormDataContent(boundary)
-            multipartContent.Add(content, "payload_json")
+            Using multipartContent = New MultipartFormDataContent(boundary)
+                multipartContent.Add(
+                    New StringContent(JsonConvert.SerializeObject(payload), Encoding.UTF8, "application/json"),
+                    "payload_json")
+                Dim fileContent As New ByteArrayContent(prepared.Bytes)
+                fileContent.Headers.ContentType =
+                    New System.Net.Http.Headers.MediaTypeHeaderValue(prepared.ContentType)
+                multipartContent.Add(fileContent, "file", prepared.FileName)
 
-            ' 画像の容量
-            Dim originalFileSize As Long = New FileInfo(imagePath).Length
-            ' Discordの上限容量
-            Dim targetFileSize As Long = 10 * 1024 * 1024 ' 10MB
+                Dim requestUrl As String = context.WebhookUrl
+                Dim separator As String = If(requestUrl.Contains("?"), "&", "?")
+                If Not String.IsNullOrEmpty(context.ThreadId) Then
+                    requestUrl &= separator & "thread_id=" & Uri.EscapeDataString(context.ThreadId)
+                    separator = "&"
+                End If
+                If Not String.IsNullOrEmpty(context.ThreadName) OrElse Not String.IsNullOrEmpty(context.ThreadId) Then
+                    ' スレッドIDを応答から取得するため wait=true で送る
+                    requestUrl &= separator & "wait=true"
+                End If
 
-            ' Discordの上限を超えたら画像を圧縮する(チェックボックスがONのとき)
-            If originalFileSize > targetFileSize And Compression.Checked = True Then
-                ' 初期圧縮率は100%
-                Dim quality As Long = 100
-
-                ' 圧縮率の決め打ちで圧縮をかける(処理は少ないが，画質の劣化が激しい)
-                ' Using originalImage As Image = Image.FromFile(imagePath)
-                '     ' https://qiita.com/sonoshou/items/4e7d58ee3124973085bc
-                '     quality = ((targetFileSize / 1024) / Math.Sqrt(3 * originalImage.Width * originalImage.Height)) * 100
-                '     Dim jpegEncoder As ImageCodecInfo = ImageCodecInfo.GetImageDecoders().First(Function(c) c.FormatID = ImageFormat.Jpeg.Guid)
-                '     Dim encoderParams As New EncoderParameters(1)
-                '     encoderParams.Param(0) = New EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality)
-
-                '     ' メモリストリームに書き出して添付する
-                '     Using ms As New MemoryStream()
-                '         originalImage.Save(ms, jpegEncoder, encoderParams)
-                '         ms.Seek(0, SeekOrigin.Begin)
-
-                '         ' 圧縮した画像を添付する
-                '         multipartContent.Add(New ByteArrayContent(ms.ToArray()), "file", Path.GetFileName(imagePath))
-
-                '         ' デバッグ用メッセージ
-                '         ' 圧縮後のファイルサイズを取得
-                '         ' Dim compressedFileSize As Long = ms.Length
-                '         ' InvokeIfRequired(Sub() ListBox1.Items.Add("originalImage: " & Math.Floor(originalFileSize / 10e5 * 100) / 100 & "MB compressedImage: " & Math.Floor(compressedFileSize / 10e5 * 100) / 100 & "MB quality: " & quality & "%"))
-                '     End Using
-                ' End Using
-
-
-                ' ' 圧縮後のファイルサイズによって２部探索で圧縮率を決定する
-                Dim minQuality As Long = 10
-                Dim maxQuality As Long = 100
-                Dim jpegEncoder As ImageCodecInfo = ImageCodecInfo.GetImageDecoders().First(Function(c) c.FormatID = ImageFormat.Jpeg.Guid)
-
-                Using originalImage As Image = Image.FromFile(imagePath)
-
-                    ' 二分探索で最適な品質を探す
-                    While minQuality <= maxQuality
-                        Dim midQuality As Long = (minQuality + maxQuality) / 2
-
-                        Dim encoderParams As New EncoderParameters(1)
-                        encoderParams.Param(0) = New EncoderParameter(System.Drawing.Imaging.Encoder.Quality, midQuality)
-
-                        Using ms As New MemoryStream()
-                            originalImage.Save(ms, jpegEncoder, encoderParams)
-                            Dim fileSize As Long = ms.Length
-
-                            If fileSize <= targetFileSize Then
-                                quality = midQuality
-                                minQuality = midQuality + 1
-                            Else
-                                maxQuality = midQuality - 1
-                            End If
-                        End Using
-                    End While
-
-                    ' 最適な品質で保存
-                    Dim finalParams As New EncoderParameters(1)
-                    finalParams.Param(0) = New EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality)
-
-                    ' メモリストリームに書き出して添付する
-                    Using ms As New MemoryStream()
-                        originalImage.Save(ms, jpegEncoder, finalParams)
-                        ms.Seek(0, SeekOrigin.Begin)
-
-                        ' 圧縮した画像を添付する
-                        multipartContent.Add(New ByteArrayContent(ms.ToArray()), "file", Path.GetFileName(imagePath))
-
-                        ' デバッグ用メッセージ
-                        ' 圧縮後のファイルサイズを取得
-                        ' Dim compressedFileSize As Long = ms.Length
-                        ' InvokeIfRequired(Sub() ListBox1.Items.Add("originalImage: " & Math.Floor(originalFileSize / 10e5 * 100) / 100 & "MB compressedImage: " & Math.Floor(compressedFileSize / 10e5 * 100) / 100 & "MB quality: " & quality & "%"))
-                    End Using
-
-                End Using
-
-            Else
-                ' 画像を添付する
-                multipartContent.Add(New ByteArrayContent(File.ReadAllBytes(imagePath)), "file", Path.GetFileName(imagePath))
-            End If
-
-            Dim response = Await httpClient.PostAsync(webhookUrl, multipartContent)
-            If response.IsSuccessStatusCode Then
-                InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("DiscordSendSuccessMessage") & ": " & serverName & " - " & worldName))
-            Else
-                InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("DiscordSendFailureMessage") & ": " & serverName & " - " & response.StatusCode))
-            End If
+                Dim response = Await httpClient.PostAsync(requestUrl, multipartContent)
+                Dim responseBody As String = Await response.Content.ReadAsStringAsync()
+                If response.IsSuccessStatusCode Then
+                    InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("DiscordSendSuccessMessage") & ": " & context.ServerName & " - " & context.WorldName))
+                    result = SendResult.Ok(CInt(response.StatusCode), responseBody)
+                Else
+                    InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("DiscordSendFailureMessage") & ": " & context.ServerName & " - " & response.StatusCode))
+                    result = SendResult.FromHttpStatus(response.StatusCode, responseBody)
+                End If
+            End Using
         Catch ex As Exception
-            InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("DiscordSendErrorMessage") & ": " & serverName & " - " & ex.Message))
+            InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("DiscordSendErrorMessage") & ": " & context.ServerName & " - " & ex.Message))
+            result = SendResult.FromException(ex)
         End Try
+
+        If ProAfterSend IsNot Nothing Then
+            Try
+                ProAfterSend.Invoke(context, result)
+            Catch
+                ' Pro版の後処理失敗で送信結果を変えない
+            End Try
+        End If
+        Return result
     End Function
 
     Private Sub LoadDataGridView()
@@ -705,20 +679,34 @@ Public Class Form1
         dataTable.Columns.Add("servername", GetType(String))
         dataTable.Columns.Add("WebHookURL", GetType(String))
 
+        Dim needsMigration As Boolean = False
         If File.Exists(filePath) Then
             Dim jsonData As String = File.ReadAllText(filePath)
             Dim rows = JsonConvert.DeserializeObject(Of List(Of Dictionary(Of String, Object)))(jsonData)
-            For Each row In rows
-                Dim dataRow = dataTable.NewRow()
-                dataRow("onoff") = Convert.ToBoolean(row("onoff"))
-                dataRow("servername") = Convert.ToString(row("servername"))
-                dataRow("WebHookURL") = Convert.ToString(row("WebHookURL"))
-                dataTable.Rows.Add(dataRow)
-            Next
+            If rows IsNot Nothing Then
+                For Each row In rows
+                    Dim dataRow = dataTable.NewRow()
+                    dataRow("onoff") = Convert.ToBoolean(row("onoff"))
+                    dataRow("servername") = Convert.ToString(row("servername"))
+                    Dim storedUrl As String = Convert.ToString(row("WebHookURL"))
+                    ' 旧形式の平文はそのまま読み込み、DPAPI暗号化へ移行する (decision25)
+                    If Not String.IsNullOrEmpty(storedUrl) AndAlso
+                       Not WebhookSecretProtector.IsProtected(storedUrl) Then
+                        needsMigration = True
+                    End If
+                    dataRow("WebHookURL") = WebhookSecretProtector.Unprotect(storedUrl)
+                    dataTable.Rows.Add(dataRow)
+                Next
+            End If
         End If
 
         DataGridView1.DataSource = dataTable
         UpdateDataGridViewLanguage()
+
+        If needsMigration Then
+            ' 平文で保存されていた既存設定を、値を変えずに暗号化形式へ書き換える
+            SaveDataGridView()
+        End If
     End Sub
 
 
@@ -733,7 +721,9 @@ Public Class Form1
                 Dim dataRow As DataRow = dataTable.NewRow()
                 dataRow("onoff") = row.Cells("onoff").Value
                 dataRow("servername") = row.Cells("servername").Value
-                dataRow("WebHookURL") = row.Cells("WebHookURL").Value
+                ' Webhook URL は DPAPI で暗号化して保存する (decision25)
+                dataRow("WebHookURL") = WebhookSecretProtector.Protect(
+                    Convert.ToString(row.Cells("WebHookURL").Value))
                 dataTable.Rows.Add(dataRow)
             End If
         Next
@@ -754,6 +744,7 @@ Public Class Form1
         If httpClient IsNot Nothing Then
             httpClient.Dispose()
         End If
+        ShutdownSendControl()
         ' DataGridViewの内容をセーブ
         SaveDataGridView()
     End Sub

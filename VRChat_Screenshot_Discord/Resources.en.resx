@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -224,5 +224,71 @@
   </data>
   <data name="FileNotReadyMessage" xml:space="preserve">
     <value>The file was still being written, so sending was skipped</value>
+  </data>
+  <data name="SendControlTabTitle" xml:space="preserve">
+    <value>Send Settings</value>
+  </data>
+  <data name="ProfileLabel" xml:space="preserve">
+    <value>Destination Profile</value>
+  </data>
+  <data name="ProfileNameLabel" xml:space="preserve">
+    <value>Profile Name</value>
+  </data>
+  <data name="ProfileApplyButton" xml:space="preserve">
+    <value>Apply</value>
+  </data>
+  <data name="ProfileSaveButton" xml:space="preserve">
+    <value>Save Current Destinations</value>
+  </data>
+  <data name="ProfileDeleteButton" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="DelaySecondsLabel" xml:space="preserve">
+    <value>Delay before sending (sec, 0 = immediate)</value>
+  </data>
+  <data name="PendingSendTitle" xml:space="preserve">
+    <value>Pending (in grace period)</value>
+  </data>
+  <data name="CancelPendingButton" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="RetryQueueTitle" xml:space="preserve">
+    <value>Retry Queue</value>
+  </data>
+  <data name="QueueCountLabel" xml:space="preserve">
+    <value>Queued: {0}</value>
+  </data>
+  <data name="ManualResendButton" xml:space="preserve">
+    <value>Resend Manually</value>
+  </data>
+  <data name="ClearQueueButton" xml:space="preserve">
+    <value>Clear Queue</value>
+  </data>
+  <data name="DelayedSendQueuedMessage" xml:space="preserve">
+    <value>Scheduled delayed send</value>
+  </data>
+  <data name="DelayedSendCancelledMessage" xml:space="preserve">
+    <value>Cancelled delayed send</value>
+  </data>
+  <data name="RetryQueuedMessage" xml:space="preserve">
+    <value>Send failed; added to retry queue</value>
+  </data>
+  <data name="ManualResendConfirmMessage" xml:space="preserve">
+    <value>Resend queued photos? If some were already posted, this may create duplicates. Have you checked Discord?</value>
+  </data>
+  <data name="ClearQueueConfirmMessage" xml:space="preserve">
+    <value>Clear the retry queue? Queued photos will not be sent.</value>
+  </data>
+  <data name="ProfileAppliedMessage" xml:space="preserve">
+    <value>Applied profile</value>
+  </data>
+  <data name="ProfileSavedMessage" xml:space="preserve">
+    <value>Saved profile</value>
+  </data>
+  <data name="ProfileDeletedMessage" xml:space="preserve">
+    <value>Deleted profile</value>
+  </data>
+  <data name="WatchingStoppedMessage" xml:space="preserve">
+    <value>Stopped watching</value>
   </data>
 </root>

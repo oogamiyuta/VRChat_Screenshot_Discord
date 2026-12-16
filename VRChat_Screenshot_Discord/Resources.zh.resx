@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -224,5 +224,71 @@
   </data>
   <data name="FileNotReadyMessage" xml:space="preserve">
     <value>文件尚未写入完成，已跳过发送</value>
+  </data>
+  <data name="SendControlTabTitle" xml:space="preserve">
+    <value>发送设置</value>
+  </data>
+  <data name="ProfileLabel" xml:space="preserve">
+    <value>发送目标配置文件</value>
+  </data>
+  <data name="ProfileNameLabel" xml:space="preserve">
+    <value>配置文件名称</value>
+  </data>
+  <data name="ProfileApplyButton" xml:space="preserve">
+    <value>应用</value>
+  </data>
+  <data name="ProfileSaveButton" xml:space="preserve">
+    <value>保存当前发送目标</value>
+  </data>
+  <data name="ProfileDeleteButton" xml:space="preserve">
+    <value>删除</value>
+  </data>
+  <data name="DelaySecondsLabel" xml:space="preserve">
+    <value>延迟发送(秒,0为立即)</value>
+  </data>
+  <data name="PendingSendTitle" xml:space="preserve">
+    <value>等待发送(宽限中)</value>
+  </data>
+  <data name="CancelPendingButton" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="RetryQueueTitle" xml:space="preserve">
+    <value>重试队列</value>
+  </data>
+  <data name="QueueCountLabel" xml:space="preserve">
+    <value>队列数量: {0}</value>
+  </data>
+  <data name="ManualResendButton" xml:space="preserve">
+    <value>手动重发</value>
+  </data>
+  <data name="ClearQueueButton" xml:space="preserve">
+    <value>清除队列</value>
+  </data>
+  <data name="DelayedSendQueuedMessage" xml:space="preserve">
+    <value>已预约延迟发送</value>
+  </data>
+  <data name="DelayedSendCancelledMessage" xml:space="preserve">
+    <value>已取消延迟发送</value>
+  </data>
+  <data name="RetryQueuedMessage" xml:space="preserve">
+    <value>发送失败,已加入重试队列</value>
+  </data>
+  <data name="ManualResendConfirmMessage" xml:space="preserve">
+    <value>将重发队列中的照片。如果已有发布成功的内容,可能会重复发布。您已确认Discord了吗?</value>
+  </data>
+  <data name="ClearQueueConfirmMessage" xml:space="preserve">
+    <value>要清除重试队列吗?队列中的照片将不再发送。</value>
+  </data>
+  <data name="ProfileAppliedMessage" xml:space="preserve">
+    <value>已应用配置文件</value>
+  </data>
+  <data name="ProfileSavedMessage" xml:space="preserve">
+    <value>已保存配置文件</value>
+  </data>
+  <data name="ProfileDeletedMessage" xml:space="preserve">
+    <value>已删除配置文件</value>
+  </data>
+  <data name="WatchingStoppedMessage" xml:space="preserve">
+    <value>已停止监视</value>
   </data>
 </root>

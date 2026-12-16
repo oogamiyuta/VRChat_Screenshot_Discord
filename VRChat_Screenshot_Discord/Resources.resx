@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -224,5 +224,71 @@
   </data>
   <data name="FileNotReadyMessage" xml:space="preserve">
     <value>ファイルの書き込みが終わらなかったため送信をスキップしました</value>
+  </data>
+  <data name="SendControlTabTitle" xml:space="preserve">
+    <value>送信設定</value>
+  </data>
+  <data name="ProfileLabel" xml:space="preserve">
+    <value>投稿先プロファイル</value>
+  </data>
+  <data name="ProfileNameLabel" xml:space="preserve">
+    <value>プロファイル名</value>
+  </data>
+  <data name="ProfileApplyButton" xml:space="preserve">
+    <value>適用</value>
+  </data>
+  <data name="ProfileSaveButton" xml:space="preserve">
+    <value>現在の送信先を保存</value>
+  </data>
+  <data name="ProfileDeleteButton" xml:space="preserve">
+    <value>削除</value>
+  </data>
+  <data name="DelaySecondsLabel" xml:space="preserve">
+    <value>遅延送信の猶予(秒、0で即時)</value>
+  </data>
+  <data name="PendingSendTitle" xml:space="preserve">
+    <value>送信待ち(猶予中)</value>
+  </data>
+  <data name="CancelPendingButton" xml:space="preserve">
+    <value>キャンセル</value>
+  </data>
+  <data name="RetryQueueTitle" xml:space="preserve">
+    <value>再送キュー</value>
+  </data>
+  <data name="QueueCountLabel" xml:space="preserve">
+    <value>キュー件数: {0}</value>
+  </data>
+  <data name="ManualResendButton" xml:space="preserve">
+    <value>手動で再送</value>
+  </data>
+  <data name="ClearQueueButton" xml:space="preserve">
+    <value>キューを消去</value>
+  </data>
+  <data name="DelayedSendQueuedMessage" xml:space="preserve">
+    <value>遅延送信を予約しました</value>
+  </data>
+  <data name="DelayedSendCancelledMessage" xml:space="preserve">
+    <value>遅延送信をキャンセルしました</value>
+  </data>
+  <data name="RetryQueuedMessage" xml:space="preserve">
+    <value>送信に失敗したため再送キューへ入れました</value>
+  </data>
+  <data name="ManualResendConfirmMessage" xml:space="preserve">
+    <value>キュー内の写真を再送します。既に投稿済みのものがあると二重投稿になる場合があります。Discord側を確認しましたか?</value>
+  </data>
+  <data name="ClearQueueConfirmMessage" xml:space="preserve">
+    <value>再送キューを消去しますか? キュー内の写真は送信されなくなります。</value>
+  </data>
+  <data name="ProfileAppliedMessage" xml:space="preserve">
+    <value>プロファイルを適用しました</value>
+  </data>
+  <data name="ProfileSavedMessage" xml:space="preserve">
+    <value>プロファイルを保存しました</value>
+  </data>
+  <data name="ProfileDeletedMessage" xml:space="preserve">
+    <value>プロファイルを削除しました</value>
+  </data>
+  <data name="WatchingStoppedMessage" xml:space="preserve">
+    <value>監視を停止しました</value>
   </data>
 </root>

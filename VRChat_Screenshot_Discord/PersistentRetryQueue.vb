@@ -1,0 +1,216 @@
+﻿Imports System.IO
+Imports System.Security.Cryptography
+Imports System.Text
+Imports Newtonsoft.Json
+
+''' <summary>
+''' 永続リトライキュー (decision15)。
+''' 送信に失敗した写真を JSON ファイルへ保存し、アプリ再起動後も残す。
+''' 自動再送は SendFailureKind.Retryable (未投稿が確実な失敗) のみ。
+''' NeedsConfirmation (5xx/タイムアウト等、投稿済みの可能性あり) と
+''' Permanent (4xx) は自動再送せず、手動再送に委ねる (二重投稿対策)。
+''' Webhook URL は DPAPI 暗号化して保存する (平文をファイルに残さない)。
+''' </summary>
+Public Class RetryQueueItem
+    Public Property Id As String = Guid.NewGuid().ToString("N")
+    Public Property ImagePath As String = String.Empty
+    Public Property WorldName As String = String.Empty
+    Public Property ServerName As String = String.Empty
+    ''' <summary>DPAPI 暗号化済み Webhook URL。</summary>
+    Public Property WebhookUrlProtected As String = String.Empty
+    Public Property Kind As SendFailureKind = SendFailureKind.NeedsConfirmation
+    Public Property Attempts As Integer = 0
+    Public Property CreatedUtc As DateTime = DateTime.UtcNow
+    Public Property NextAttemptUtc As DateTime = DateTime.UtcNow
+    Public Property LastError As String = String.Empty
+    Public Property DedupKey As String = String.Empty
+
+    <JsonIgnore>
+    Public ReadOnly Property WebhookUrl As String
+        Get
+            Return WebhookSecretProtector.Unprotect(WebhookUrlProtected)
+        End Get
+    End Property
+
+    ''' <summary>自動再送の対象か (期限到来は呼び出し側で判定)。</summary>
+    <JsonIgnore>
+    Public ReadOnly Property IsAutoRetryable As Boolean
+        Get
+            Return Kind = SendFailureKind.Retryable
+        End Get
+    End Property
+End Class
+
+Public Class PersistentRetryQueue
+
+    Public Const MaxAutoAttempts As Integer = 10
+
+    Private ReadOnly filePath As String
+    Private ReadOnly items As New List(Of RetryQueueItem)
+    Private ReadOnly syncRoot As New Object()
+
+    Public Sub New(filePath As String)
+        Me.filePath = filePath
+    End Sub
+
+    Public ReadOnly Property Count As Integer
+        Get
+            SyncLock syncRoot
+                Return items.Count
+            End SyncLock
+        End Get
+    End Property
+
+    Public Function Snapshot() As List(Of RetryQueueItem)
+        SyncLock syncRoot
+            Return New List(Of RetryQueueItem)(items)
+        End SyncLock
+    End Function
+
+    Public Sub Load()
+        SyncLock syncRoot
+            items.Clear()
+            Try
+                If File.Exists(filePath) Then
+                    Dim loaded = JsonConvert.DeserializeObject(Of List(Of RetryQueueItem))(File.ReadAllText(filePath))
+                    If loaded IsNot Nothing Then
+                        items.AddRange(loaded)
+                    End If
+                End If
+            Catch
+                ' 壊れたキューファイルで起動を止めない。空として扱う。
+                items.Clear()
+            End Try
+        End SyncLock
+    End Sub
+
+    ''' <summary>一時ファイルへ書いてから置換する (書き込み途中の破損を避ける)。</summary>
+    Public Sub Save()
+        SyncLock syncRoot
+            Dim folder As String = Path.GetDirectoryName(filePath)
+            If Not String.IsNullOrEmpty(folder) Then Directory.CreateDirectory(folder)
+            Dim tempPath As String = filePath & ".tmp"
+            File.WriteAllText(tempPath, JsonConvert.SerializeObject(items, Formatting.Indented))
+            If File.Exists(filePath) Then
+                File.Replace(tempPath, filePath, Nothing)
+            Else
+                File.Move(tempPath, filePath)
+            End If
+        End SyncLock
+    End Sub
+
+    ''' <summary>
+    ''' 失敗をキューへ入れる。同じ写真×同じ送信先が既にあれば二重に入れず、
+    ''' 既存項目を返す (二重投稿・キュー肥大の防止)。
+    ''' </summary>
+    Public Function Enqueue(imagePath As String, worldName As String, serverName As String,
+                            webhookUrl As String, result As SendResult,
+                            Optional nowUtc As DateTime? = Nothing) As RetryQueueItem
+        Dim now As DateTime = If(nowUtc, DateTime.UtcNow)
+        Dim key As String = BuildDedupKey(imagePath, webhookUrl)
+        SyncLock syncRoot
+            Dim existing = items.FirstOrDefault(Function(i) i.DedupKey = key)
+            If existing IsNot Nothing Then
+                Return existing
+            End If
+
+            Dim item As New RetryQueueItem With {
+                .ImagePath = imagePath,
+                .WorldName = If(worldName, String.Empty),
+                .ServerName = If(serverName, String.Empty),
+                .WebhookUrlProtected = WebhookSecretProtector.Protect(webhookUrl),
+                .Kind = result.Kind,
+                .Attempts = 0,
+                .CreatedUtc = now,
+                .NextAttemptUtc = now.Add(BackoffDelay(0)),
+                .LastError = If(result.Message, String.Empty),
+                .DedupKey = key
+            }
+            items.Add(item)
+            Save()
+            Return item
+        End SyncLock
+    End Function
+
+    ''' <summary>自動再送の期限が来ている項目。</summary>
+    Public Function DueItems(nowUtc As DateTime) As List(Of RetryQueueItem)
+        SyncLock syncRoot
+            Return items.Where(Function(i) i.IsAutoRetryable AndAlso i.NextAttemptUtc <= nowUtc).ToList()
+        End SyncLock
+    End Function
+
+    Public Sub MarkSuccess(item As RetryQueueItem)
+        SyncLock syncRoot
+            items.Remove(item)
+            Save()
+        End SyncLock
+    End Sub
+
+    ''' <summary>
+    ''' 再送失敗を記録する。試行回数が上限に達したら自動再送を止め、
+    ''' NeedsConfirmation へ落として手動再送に委ねる。
+    ''' </summary>
+    Public Sub MarkFailure(item As RetryQueueItem, result As SendResult,
+                           Optional nowUtc As DateTime? = Nothing)
+        Dim now As DateTime = If(nowUtc, DateTime.UtcNow)
+        SyncLock syncRoot
+            item.Attempts += 1
+            item.LastError = If(result.Message, String.Empty)
+            If result.Kind = SendFailureKind.Retryable AndAlso item.Attempts < MaxAutoAttempts Then
+                item.Kind = SendFailureKind.Retryable
+                item.NextAttemptUtc = now.Add(BackoffDelay(item.Attempts))
+            ElseIf result.Kind = SendFailureKind.Permanent Then
+                item.Kind = SendFailureKind.Permanent
+            Else
+                item.Kind = SendFailureKind.NeedsConfirmation
+            End If
+            Save()
+        End SyncLock
+    End Sub
+
+    Public Sub Remove(item As RetryQueueItem)
+        SyncLock syncRoot
+            items.Remove(item)
+            Save()
+        End SyncLock
+    End Sub
+
+    Public Sub Clear()
+        SyncLock syncRoot
+            items.Clear()
+            Save()
+        End SyncLock
+    End Sub
+
+    ''' <summary>自動再送の間隔 (試行回数に応じたバックオフ)。</summary>
+    Public Shared Function BackoffDelay(attempts As Integer) As TimeSpan
+        Select Case attempts
+            Case Is <= 0 : Return TimeSpan.FromMinutes(1)
+            Case 1 : Return TimeSpan.FromMinutes(5)
+            Case 2 : Return TimeSpan.FromMinutes(15)
+            Case 3 : Return TimeSpan.FromMinutes(30)
+            Case Else : Return TimeSpan.FromMinutes(60)
+        End Select
+    End Function
+
+    ''' <summary>
+    ''' 重複排除キー: 画像パス + サイズ + 更新時刻 + 送信先ハッシュ。
+    ''' 同じ写真を同じ送信先へ二重にキューしないためのもの。
+    ''' </summary>
+    Public Shared Function BuildDedupKey(imagePath As String, webhookUrl As String) As String
+        Dim size As Long = 0
+        Dim mtimeTicks As Long = 0
+        Try
+            Dim info As New FileInfo(imagePath)
+            If info.Exists Then
+                size = info.Length
+                mtimeTicks = info.LastWriteTimeUtc.Ticks
+            End If
+        Catch
+        End Try
+        Dim material As String = imagePath & "|" & size & "|" & mtimeTicks & "|" &
+                                 WebhookSecretProtector.IdentityHash(webhookUrl)
+        Return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material))).ToLowerInvariant()
+    End Function
+
+End Class

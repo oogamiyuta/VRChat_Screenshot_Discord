@@ -3,7 +3,7 @@
   <!-- DiscordHttpClientFactory の障害注入セルフテスト(モックWebhookのみ、本物へ送信しない) -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <StartupObject>VRChat_Screenshot_Discord.SelfTest.SelfTestRunner</StartupObject>
     <RootNamespace>VRChat_Screenshot_Discord.SelfTest</RootNamespace>
     <AssemblyName>VRChat_Screenshot_Discord.SelfTest</AssemblyName>
@@ -11,10 +11,19 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <!-- net10.0 向け最新互換版 (11.x は net11 向け) -->
+    <PackageReference Include="System.Drawing.Common" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
     <Compile Include="..\VRChat_Screenshot_Discord\DiscordHttpClientFactory.vb" Link="DiscordHttpClientFactory.vb" />
+    <Compile Include="..\VRChat_Screenshot_Discord\WebhookSecretProtector.vb" Link="WebhookSecretProtector.vb" />
+    <Compile Include="..\VRChat_Screenshot_Discord\SendOutcome.vb" Link="SendOutcome.vb" />
+    <Compile Include="..\VRChat_Screenshot_Discord\PersistentRetryQueue.vb" Link="PersistentRetryQueue.vb" />
+    <Compile Include="..\VRChat_Screenshot_Discord\DiscordImagePreparer.vb" Link="DiscordImagePreparer.vb" />
+    <Compile Include="..\VRChat_Screenshot_Discord\DelayedSendScheduler.vb" Link="DelayedSendScheduler.vb" />
+    <Compile Include="..\VRChat_Screenshot_Discord\FileReadyWaiter.vb" Link="FileReadyWaiter.vb" />
   </ItemGroup>
 
 </Project>
