@@ -5,7 +5,6 @@
   (DesktopBridge) と Windows 10/11 SDK が必要。手順・注意は README-MSIX.md。
 -->
 <Project ToolsVersion="15.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
     <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
     <Platform Condition=" '$(Platform)' == '' ">x64</Platform>
@@ -68,9 +67,9 @@
     <Content Include="Images\Wide310x150Logo.png" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="Package.appxmanifest">
+    <AppxManifest Include="Package.appxmanifest">
       <SubType>Designer</SubType>
-    </None>
+    </AppxManifest>
     <None Include="README-MSIX.md" />
   </ItemGroup>
   <ItemGroup>
@@ -83,6 +82,5 @@
     <EntryPointProjectUniqueName>..\VRChat_Screenshot_Discord\VRChat_Screenshot_Discord.vbproj</EntryPointProjectUniqueName>
   </PropertyGroup>
   <Import Project="$(MSBuildExtensionsPath)\Microsoft\DesktopBridge\Microsoft.DesktopBridge.props" />
-  <Import Project="$(MSBuildToolsPath)\Microsoft.Common.targets" />
   <Import Project="$(MSBuildExtensionsPath)\Microsoft\DesktopBridge\Microsoft.DesktopBridge.targets" />
 </Project>
