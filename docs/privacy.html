@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy / プライバシーポリシー — VSD</title>
+<style>
+body{font-family:system-ui,-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN","Yu Gothic UI",Meiryo,sans-serif;line-height:1.7;max-width:760px;margin:2rem auto;padding:0 1rem;color:#1a1a1a;background:#fff}
+h1{font-size:1.5rem}h2{font-size:1.25rem;margin-top:2.5rem;border-bottom:1px solid #ddd;padding-bottom:.3rem}h3{font-size:1.05rem;margin-top:1.6rem}
+.meta{color:#555}nav a{margin-right:1rem}
+@media (prefers-color-scheme:dark){body{color:#e8e8e8;background:#16181d}h2{border-color:#444}.meta{color:#aaa}a{color:#8ab4f8}}
+</style>
+</head>
+<body>
+<h1>Privacy Policy / プライバシーポリシー — VSD (free edition)</h1>
+<p class="meta">Last updated: 2026-12-18 / 最終更新: 2026-12-18<br>
+Publisher: 大狼ユタ (oogamiyuta)</p>
+<nav><a href="#english">English</a><a href="#japanese">日本語</a></nav>
+
+<h2 id="english">English</h2>
+<p>VSD (VRChat_Screenshot_Discord, free edition) is a desktop tool that runs on your own Windows PC. It has no account system, no advertising, and no telemetry or analytics. The developer does not operate any server that receives your data.</p>
+
+<h3>What the app accesses on your PC</h3>
+<ul>
+<li>The screenshot folder you select: the app watches it (including subfolders) for new PNG files.</li>
+<li>VRChat log files on your PC: the app reads them locally to determine the name of the world you are in. Log contents are not sent anywhere except the world name described below.</li>
+<li>Your settings, including the Discord webhook URLs you register: stored on your PC only. Webhook URLs are encrypted with Windows DPAPI and masked on screen.</li>
+</ul>
+
+<h3>What is sent, and where</h3>
+<p>Only when a new screenshot appears in the watched folder, the app sends the following to the Discord webhook URL(s) that you configured and turned on:</p>
+<ul>
+<li>the screenshot image file itself (JPEG-converted/resized first if it exceeds 10MB and compression is on),</li>
+<li>an embed containing the world name and the capture time.</li>
+</ul>
+<p>That is the entire purpose of the app. Nothing is sent to the developer. Once posted, the image is handled under Discord's own privacy policy and the rules of the server/channel you chose. Anyone who can view that channel can see the posted screenshot, so choose destinations accordingly, and keep your webhook URL secret: anyone who knows it can post to that channel.</p>
+
+<h3>Update check</h3>
+<p>On startup, the app may query GitHub (api.github.com) for the latest release version of this project to notify you of updates. This request contains no personal data beyond what any HTTPS request inherently carries (such as your IP address, which GitHub processes under its own privacy policy). No screenshot, settings, or usage data is included.</p>
+
+<h3>Data retention and deletion</h3>
+<p>The app keeps your settings and a local retry queue of failed sends on your PC. Uninstalling the app and deleting its settings folder removes this data. Screenshots already posted to Discord remain there until you delete them in Discord.</p>
+
+<h3>Children</h3>
+<p>The app is a utility for people who use VRChat and Discord; it does not knowingly collect personal information from anyone, including children, because it collects no personal information for the developer at all.</p>
+
+<h3>Changes</h3>
+<p>If this policy changes, the updated version will be published at the same URL with a new "Last updated" date.</p>
+
+<h3>Contact</h3>
+<p>GitHub Issues: <a href="https://github.com/oogamiyuta/VRChat_Screenshot_Discord/issues">https://github.com/oogamiyuta/VRChat_Screenshot_Discord/issues</a></p>
+<p>This is an unofficial community tool, not affiliated with VRChat Inc. or Discord Inc.</p>
+
+<h2 id="japanese">日本語</h2>
+<p>VSD(VRChat_Screenshot_Discord、無料版)は、あなたのWindows PC上で動作するデスクトップツールです。アカウント機能、広告、テレメトリやアクセス解析はありません。開発者はあなたのデータを受け取るサーバーを運用していません。</p>
+
+<h3>PC上でアクセスするもの</h3>
+<ul>
+<li>あなたが指定したスクリーンショットフォルダ: 新しいPNGを監視します(サブフォルダ含む)。</li>
+<li>PC上のVRChatログファイル: 現在いるワールド名を判定するため、ローカルで読み取ります。ログの内容は、下記のワールド名以外どこへも送信されません。</li>
+<li>登録したDiscord Webhook URLを含む設定: PC内にのみ保存されます。Webhook URLはWindows DPAPIで暗号化され、画面ではマスク表示されます。</li>
+</ul>
+
+<h3>送信されるものと送信先</h3>
+<p>監視フォルダに新しいスクリーンショットが追加された時だけ、あなたが設定してONにしたDiscord Webhook URLへ、次を送信します。</p>
+<ul>
+<li>スクリーンショット画像そのもの(10MB超で圧縮ONの場合はJPEG変換・リサイズ後)</li>
+<li>ワールド名と撮影日時を含むEmbed</li>
+</ul>
+<p>これがこのアプリの目的のすべてです。開発者へは何も送信されません。投稿後の画像はDiscordのプライバシーポリシーと、あなたが選んだサーバー・チャンネルのルールに従って扱われます。そのチャンネルを見られる人は投稿されたスクリーンショットを見られるため、送信先は慎重に選んでください。またWebhook URLは秘密にしてください。知っている人は誰でもそのチャンネルへ投稿できます。</p>
+
+<h3>更新確認</h3>
+<p>起動時に、最新バージョンのお知らせのためGitHub(api.github.com)へ本プロジェクトの最新リリースを問い合わせる場合があります。このリクエストには、通常のHTTPS通信に必然的に含まれるもの(IPアドレス等。GitHubのプライバシーポリシーに従って処理されます)以外の個人データは含まれません。スクリーンショット、設定、利用状況は含まれません。</p>
+
+<h3>データの保持と削除</h3>
+<p>設定と、送信失敗分のローカルリトライキューはPC内に保持されます。アプリをアンインストールし設定フォルダを削除すれば、このデータは消えます。Discordへ投稿済みのスクリーンショットは、Discord側で削除するまで残ります。</p>
+
+<h3>子どもについて</h3>
+<p>本アプリはVRChatとDiscordを使う人向けのユーティリティです。開発者向けの個人情報を一切収集しないため、子どもを含む誰の個人情報も意図的に収集することはありません。</p>
+
+<h3>変更</h3>
+<p>本ポリシーを変更する場合は、同じURLに「最終更新」日を更新して公開します。</p>
+
+<h3>連絡先</h3>
+<p>GitHub Issues: <a href="https://github.com/oogamiyuta/VRChat_Screenshot_Discord/issues">https://github.com/oogamiyuta/VRChat_Screenshot_Discord/issues</a></p>
+<p>本ツールはVRChat Inc.およびDiscord Inc.とは無関係の、非公式のコミュニティツールです。</p>
+</body>
+</html>
