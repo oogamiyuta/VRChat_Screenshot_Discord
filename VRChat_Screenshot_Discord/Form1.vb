@@ -67,6 +67,9 @@ Public Class Form1
             ' 送信コントロール (プロファイル/遅延送信/リトライキュー/マスク表示)
             InitializeSendControl()
 
+            ' MSIX パッケージ時のみ: StartupTask チェックボックス追加
+            InitializePackageStartup()
+
             ' UIを初期化（テキストおよび動的レイアウト最適化）
             UpdateUIForLanguage()
         Finally
@@ -74,7 +77,10 @@ Public Class Form1
         End Try
 
         ' GitHubのバージョンチェック
-        CheckGitHubVersion()
+        ' (MSIX/Store 版は Store 経由で更新されるため、外部ダウンロード誘導はしない)
+        If Not PackageStartup.IsPackaged Then
+            CheckGitHubVersion()
+        End If
     End Sub
 
     Private Sub LoadLanguages()
@@ -348,6 +354,7 @@ Public Class Form1
             TabControl1.TabPages(0).Text = GetLocalizedString("Page1")
             TabControl1.TabPages(1).Text = GetLocalizedString("Page2")
             RefreshSendControlTexts()
+            RefreshPackageStartupText()
             UpdateDataGridViewLanguage()
             UpdateFormTitle()
         Finally

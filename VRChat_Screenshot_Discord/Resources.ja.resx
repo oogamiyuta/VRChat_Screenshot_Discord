@@ -291,4 +291,13 @@
   <data name="WatchingStoppedMessage" xml:space="preserve">
     <value>監視を停止しました</value>
   </data>
+  <data name="StartupTaskCheckboxText" xml:space="preserve">
+    <value>Windows起動時に自動起動</value>
+  </data>
+  <data name="StartupTaskEnabledMessage" xml:space="preserve">
+    <value>スタートアップに登録しました</value>
+  </data>
+  <data name="StartupTaskDisabledMessage" xml:space="preserve">
+    <value>スタートアップ登録を解除しました</value>
+  </data>
 </root>

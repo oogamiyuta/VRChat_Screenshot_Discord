@@ -291,4 +291,13 @@
   <data name="WatchingStoppedMessage" xml:space="preserve">
     <value>Stopped watching</value>
   </data>
+  <data name="StartupTaskCheckboxText" xml:space="preserve">
+    <value>Start automatically with Windows</value>
+  </data>
+  <data name="StartupTaskEnabledMessage" xml:space="preserve">
+    <value>Registered to start with Windows</value>
+  </data>
+  <data name="StartupTaskDisabledMessage" xml:space="preserve">
+    <value>Removed from Windows startup</value>
+  </data>
 </root>
