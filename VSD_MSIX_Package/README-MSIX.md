@@ -86,20 +86,28 @@ Export-PfxCertificate -Cert $cert -FilePath .\VSD_MSIX_test.pfx -Password $pw
 
 ## 設定ファイルと AppData 仮想化
 
-本体は設定を `%AppData%\VRChat_Screenshot_Discord\`
-(`VRChat_Screenshot_Discord.dll.config`, `DataGridViewData.json`,
-`SendProfiles.json`, `RetryQueue.json`) に保存する。
-MSIX (フルトラスト) では AppData への書き込みが
-`%LocalAppData%\Packages\<PackageFamilyName>\LocalCache\Roaming\`
-配下へリダイレクトされる。つまり:
+本体は設定 (`VRChat_Screenshot_Discord.dll.config`,
+`DataGridViewData.json`, `SendProfiles.json`, `RetryQueue.json`) を
+保存する。保存先は実行形態で切り替える
+(`PackageStartup.SettingsFolderPath()`)。
 
-- 従来版 (MSI/ZIP) の設定は Store 版へ自動では引き継がれない
-  (逆も同じ)。移行が必要なら初回起動時に従来パスから
-  コピーする処理を別途検討する。
+- 従来版 (MSI/ZIP): `%AppData%\VRChat_Screenshot_Discord\` (従来どおり)
+- MSIX 版: `ApplicationData.Current.LocalFolder` 配下
+  (`%LocalAppData%\Packages\<PackageFamilyName>\LocalState\VRChat_Screenshot_Discord\`)
+
+MSIX パッケージ実行時は
+`Environment.GetFolderPath(SpecialFolder.ApplicationData)` が空文字を返し、
+従来コードのままでは `Path.Combine` で起動時例外になることを
+win-vm 実機検証で確認したため、この切り替えが必要。
+
+- 従来版の設定は Store 版へ自動では引き継がれない (逆も同じ)。
+  移行が必要なら初回起動時に従来パスからコピーする処理を別途検討する。
 - アンインストールで設定も一緒に消える。
-- VRChat のスクリーンショットフォルダやログ
-  (`%LocalAppData%` を `LocalLow` に置換したパス) の読み取りは
-  仮想化の対象外で、従来どおり実パスを読む。
+- VRChat ログフォルダは `%UserProfile%\AppData\LocalLow\VRChat\VRChat`
+  を直接組み立てる (`PackageStartup.VrChatLogFolderPath()`)。
+  従来の `LocalApplicationData.Replace("Local", "LocalLow")` は
+  MSIX 仮想化パスで壊れる可能性があるため。
+  スクリーンショットフォルダの監視は実パスをそのまま読む。
 
 ## 既知の注意
 

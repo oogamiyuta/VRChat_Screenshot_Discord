@@ -12,7 +12,7 @@ Public Class Form1
     Private httpClient As HttpClient = DiscordHttpClientFactory.CreateClient()
     Private currentLanguage As String = "ja" ' 言語の初期設定
     Private ReadOnly processingFiles As New System.Collections.Concurrent.ConcurrentDictionary(Of String, Boolean)
-    Private appDataPath As String = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VRChat_Screenshot_Discord")
+    Private appDataPath As String = PackageStartup.SettingsFolderPath()
     Private configFilePath As String = Path.Combine(appDataPath, "VRChat_Screenshot_Discord.dll.config")
     Private configMap As New ExeConfigurationFileMap() With {.ExeConfigFilename = configFilePath}
     Private config As Configuration = ConfigurationManager.OpenMappedExeConfiguration(configMap, ConfigurationUserLevel.None)

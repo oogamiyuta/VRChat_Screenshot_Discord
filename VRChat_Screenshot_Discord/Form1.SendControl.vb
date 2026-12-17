@@ -331,9 +331,7 @@ Partial Class Form1
 
     ''' <summary>最新の VRChat ログから現在のワールド名を得る。</summary>
     Friend Function ResolveCurrentWorldName() As String
-        Dim baseLogFolder As String = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData).Replace("Local", "LocalLow"),
-            "VRChat", "VRChat")
+        Dim baseLogFolder As String = PackageStartup.VrChatLogFolderPath()
         If Not Directory.Exists(baseLogFolder) Then
             InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("LogFolderNotFoundMessage") & ": " & baseLogFolder))
             Return String.Empty
@@ -350,9 +348,7 @@ Partial Class Form1
 
     ''' <summary>最新の VRChat ログファイルパス (Pro 版のログ解析用)。</summary>
     Friend Function LatestVrChatLogPath() As String
-        Dim baseLogFolder As String = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData).Replace("Local", "LocalLow"),
-            "VRChat", "VRChat")
+        Dim baseLogFolder As String = PackageStartup.VrChatLogFolderPath()
         If Not Directory.Exists(baseLogFolder) Then Return String.Empty
         Dim logFiles = Directory.GetFiles(baseLogFolder, "output_log_*.txt", SearchOption.AllDirectories)
         If logFiles.Length = 0 Then Return String.Empty

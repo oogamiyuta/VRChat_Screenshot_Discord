@@ -2,6 +2,7 @@ Imports System.Runtime.InteropServices
 Imports System.Text
 Imports System.Threading.Tasks
 Imports Windows.ApplicationModel
+Imports Windows.Storage
 
 ''' <summary>
 ''' MSIX (Microsoft Store) パッケージ実行時の起動登録まわり。
@@ -72,6 +73,54 @@ Friend Module PackageStartup
         Catch
             Return Nothing
         End Try
+    End Function
+
+    ''' <summary>
+    ''' 設定ファイルの保存フォルダ。
+    ''' 従来版は %AppData%\VRChat_Screenshot_Discord。
+    ''' MSIX パッケージ実行時は Environment.GetFolderPath(ApplicationData) が
+    ''' 空文字を返し、そのまま Path.Combine すると起動時例外になる
+    ''' (win-vm 実機検証で確認) ため、パッケージ専用の
+    ''' ApplicationData.Current.LocalFolder 配下を使う。
+    ''' アンインストールで設定も一緒に消える。
+    ''' </summary>
+    Friend Function SettingsFolderPath() As String
+        If IsPackaged Then
+            Try
+                Return IO.Path.Combine(ApplicationData.Current.LocalFolder.Path,
+                                       "VRChat_Screenshot_Discord")
+            Catch
+                ' LocalFolder が取れない場合は下のフォールバックへ
+            End Try
+        End If
+        Dim roaming As String =
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
+        If String.IsNullOrEmpty(roaming) Then
+            roaming = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+        End If
+        If String.IsNullOrEmpty(roaming) Then
+            roaming = IO.Path.GetTempPath()
+        End If
+        Return IO.Path.Combine(roaming, "VRChat_Screenshot_Discord")
+    End Function
+
+    ''' <summary>
+    ''' VRChat ログフォルダ (%UserProfile%\AppData\LocalLow\VRChat\VRChat)。
+    ''' 従来の LocalApplicationData.Replace("Local", "LocalLow") は
+    ''' MSIX 仮想化パスでは壊れる可能性があるため、ユーザープロファイルから組み立てる。
+    ''' パッケージ外でも同じ実パスになる。
+    ''' </summary>
+    Friend Function VrChatLogFolderPath() As String
+        Dim profile As String = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+        If String.IsNullOrEmpty(profile) Then
+            profile = Environment.GetEnvironmentVariable("USERPROFILE")
+        End If
+        If String.IsNullOrEmpty(profile) Then
+            Return IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData).Replace("Local", "LocalLow"),
+                "VRChat", "VRChat")
+        End If
+        Return IO.Path.Combine(profile, "AppData", "LocalLow", "VRChat", "VRChat")
     End Function
 
 End Module
