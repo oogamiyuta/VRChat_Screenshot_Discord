@@ -82,3 +82,7 @@ Copyright (c) 大狼ユタ (oogamiyuta)
 ## 免責
 
 本ツールはVRChat Inc.およびDiscord Inc.とは無関係の、非公式のコミュニティツールです。
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for team roles and the privacy policy. This applies to the free edition in this repository only; the commercial Pro edition is not signed under this policy.
