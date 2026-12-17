@@ -12,10 +12,11 @@ Imports System.IO
 ''' </summary>
 Partial Class Form1
 
+    ' フィールド初期化順に依存しないよう appDataPath ではなく直接取得する
     Private ReadOnly retryQueue As New PersistentRetryQueue(
-        Path.Combine(appDataPath, "RetryQueue.json"))
+        Path.Combine(PackageStartup.SettingsFolderPath(), "RetryQueue.json"))
     Private ReadOnly profileStore As New SendProfileStore(
-        Path.Combine(appDataPath, "SendProfiles.json"))
+        Path.Combine(PackageStartup.SettingsFolderPath(), "SendProfiles.json"))
     Private ReadOnly delayedScheduler As New DelayedSendScheduler()
 
     Private sendControlTabPage As TabPage
