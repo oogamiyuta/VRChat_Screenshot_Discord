@@ -10,7 +10,7 @@
 
 A Windows tool that automatically sends your VRChat screenshots to Discord, together with the world name.
 
-The paid Pro version (burst shots in one post, resend queue, multiple webhook switching) is available on BOOTH for 500 yen: https://booth.pm/ja/items/6396052
+The paid Pro version (burst shots in one post, date-based forum threads, monthly archiving, auto-watch on VRChat launch, log-analysis embeds) is available on BOOTH for 500 yen: https://booth.pm/ja/items/6396052
 
 ![VSD](icon/icon.png)
 
@@ -35,7 +35,9 @@ The paid Pro version (burst shots in one post, resend queue, multiple webhook sw
 
 ### Paid edition (Pro) features
 
-The paid edition adds burst grouping (several shots taken in quick succession combined into one post), a resend queue for failed sends, and destination presets you can save and switch between.
+Pro-only features are burst grouping (several shots taken in quick succession combined into one post), posting to forum channels in date-based threads, automatically archiving sent photos into year/month folders, starting/stopping watching automatically when VRChat launches/exits, and attaching the world ID and co-present users from VRChat log analysis as embed fields.
+
+Broadcasting to multiple webhooks (per-row on/off) is also in the free edition. The persistent retry queue, DPAPI encryption of webhook URLs, destination profiles, and delayed sending are shared by both editions from v1.4.0.0 (they are not in the currently released free v1.3.2).
 
 ## Requirements
 
@@ -44,7 +46,7 @@ The paid edition adds burst grouping (several shots taken in quick succession co
 - VRChat (its log files are used to detect the world name)
 - A Discord server webhook URL
 
-Current version: 1.4.0.0
+Version in development: 1.4.0.0 (the feature list in this README describes v1.4.0.0). The latest released version is v1.3.2.
 
 ## Installation
 
