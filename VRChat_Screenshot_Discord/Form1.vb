@@ -12,7 +12,7 @@ Public Class Form1
     Private httpClient As HttpClient = DiscordHttpClientFactory.CreateClient()
     Private currentLanguage As String = "ja" ' 言語の初期設定
     Private ReadOnly processingFiles As New System.Collections.Concurrent.ConcurrentDictionary(Of String, Boolean)
-    Private appDataPath As String = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VRChat_Screenshot_Discord")
+    Private appDataPath As String = PackageStartup.SettingsFolderPath()
     Private configFilePath As String = Path.Combine(appDataPath, "VRChat_Screenshot_Discord.dll.config")
     Private configMap As New ExeConfigurationFileMap() With {.ExeConfigFilename = configFilePath}
     Private config As Configuration = ConfigurationManager.OpenMappedExeConfiguration(configMap, ConfigurationUserLevel.None)
@@ -67,6 +67,9 @@ Public Class Form1
             ' 送信コントロール (プロファイル/遅延送信/リトライキュー/マスク表示)
             InitializeSendControl()
 
+            ' MSIX パッケージ時のみ: StartupTask チェックボックス追加
+            InitializePackageStartup()
+
             ' UIを初期化（テキストおよび動的レイアウト最適化）
             UpdateUIForLanguage()
         Finally
@@ -74,7 +77,10 @@ Public Class Form1
         End Try
 
         ' GitHubのバージョンチェック
-        CheckGitHubVersion()
+        ' (MSIX/Store 版は Store 経由で更新されるため、外部ダウンロード誘導はしない)
+        If Not PackageStartup.IsPackaged Then
+            CheckGitHubVersion()
+        End If
     End Sub
 
     Private Sub LoadLanguages()
@@ -348,6 +354,7 @@ Public Class Form1
             TabControl1.TabPages(0).Text = GetLocalizedString("Page1")
             TabControl1.TabPages(1).Text = GetLocalizedString("Page2")
             RefreshSendControlTexts()
+            RefreshPackageStartupText()
             UpdateDataGridViewLanguage()
             UpdateFormTitle()
         Finally

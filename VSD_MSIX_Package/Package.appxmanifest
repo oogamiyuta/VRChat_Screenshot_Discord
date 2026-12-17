@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  VSD (VRChat_Screenshot_Discord) 無償版 MSIX / Microsoft Store 用マニフェスト。
+
+  ★ Store 申請時に必ず置き換えるプレースホルダー (Partner Center で
+    アプリ名を予約すると割り当てられる値):
+      Identity/@Name                  … 例: 12345PublisherName.VRChatScreenshotDiscord
+      Identity/@Publisher             … 例: CN=12345678-1234-1234-1234-123456789ABC
+      Properties/PublisherDisplayName … 例: 大狼ユタ
+    置き換え手順は README-MSIX.md を参照。
+    現在の値はサイドロード検証用の自己署名証明書 (Subject) と一致させてある。
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  IgnorableNamespaces="uap rescap desktop">
+
+  <Identity
+    Name="REPLACE-WITH-STORE-IDENTITY-NAME"
+    Publisher="CN=REPLACE-WITH-STORE-PUBLISHER-ID"
+    Version="1.4.0.0" />
+
+  <Properties>
+    <DisplayName>VRChat Screenshot Discord</DisplayName>
+    <PublisherDisplayName>REPLACE-WITH-STORE-PUBLISHER-DISPLAY-NAME</PublisherDisplayName>
+    <Logo>Images\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="ja-JP" />
+    <Resource Language="en-US" />
+    <Resource Language="ko-KR" />
+    <Resource Language="zh-CN" />
+  </Resources>
+
+  <Applications>
+    <Application Id="VSD"
+      Executable="VRChat_Screenshot_Discord\VRChat_Screenshot_Discord.exe"
+      EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="VRChat Screenshot Discord"
+        Description="VRChatのスクリーンショットをワールド名付きでDiscord Webhookへ自動投稿します"
+        BackgroundColor="transparent"
+        Square150x150Logo="Images\Square150x150Logo.png"
+        Square44x44Logo="Images\Square44x44Logo.png">
+        <uap:DefaultTile
+          Wide310x150Logo="Images\Wide310x150Logo.png"
+          Square71x71Logo="Images\Square71x71Logo.png"
+          Square310x310Logo="Images\Square310x310Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!--
+          スタートアップ登録。従来版はインストーラーが確認ダイアログの上で
+          スタートアップフォルダにショートカットを作る (オプトイン)。
+          MSIX 版も同じく既定 OFF とし、アプリ内の
+          「Windows起動時に自動起動」チェック (PackageStartup.vb) で
+          ユーザーが有効化する。
+        -->
+        <desktop:Extension
+          Category="windows.startupTask"
+          Executable="VRChat_Screenshot_Discord\VRChat_Screenshot_Discord.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask
+            TaskId="VSDStartupTask"
+            Enabled="false"
+            DisplayName="VRChat Screenshot Discord" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- フルトラスト WinForms アプリとして実行する (Store 申請時に用途説明が必要) -->
+    <rescap:Capability Name="runFullTrust" />
+    <!-- Discord Webhook への投稿・GitHub バージョン確認 (Store 版では無効) -->
+    <Capability Name="internetClient" />
+  </Capabilities>
+</Package>

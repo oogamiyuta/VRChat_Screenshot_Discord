@@ -291,4 +291,13 @@
   <data name="WatchingStoppedMessage" xml:space="preserve">
     <value>已停止监视</value>
   </data>
+  <data name="StartupTaskCheckboxText" xml:space="preserve">
+    <value>随 Windows 自动启动</value>
+  </data>
+  <data name="StartupTaskEnabledMessage" xml:space="preserve">
+    <value>已注册为随 Windows 启动</value>
+  </data>
+  <data name="StartupTaskDisabledMessage" xml:space="preserve">
+    <value>已取消随 Windows 启动</value>
+  </data>
 </root>

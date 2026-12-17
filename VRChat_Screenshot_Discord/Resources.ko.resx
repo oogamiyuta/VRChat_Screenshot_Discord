@@ -291,4 +291,13 @@
   <data name="WatchingStoppedMessage" xml:space="preserve">
     <value>감시를 중지했습니다</value>
   </data>
+  <data name="StartupTaskCheckboxText" xml:space="preserve">
+    <value>Windows 시작 시 자동 실행</value>
+  </data>
+  <data name="StartupTaskEnabledMessage" xml:space="preserve">
+    <value>Windows 시작 프로그램에 등록했습니다</value>
+  </data>
+  <data name="StartupTaskDisabledMessage" xml:space="preserve">
+    <value>Windows 시작 프로그램에서 제거했습니다</value>
+  </data>
 </root>
