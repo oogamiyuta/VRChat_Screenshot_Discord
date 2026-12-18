@@ -24,6 +24,12 @@ Public Class RetryQueueItem
     Public Property NextAttemptUtc As DateTime = DateTime.UtcNow
     Public Property LastError As String = String.Empty
     Public Property DedupKey As String = String.Empty
+    ''' <summary>
+    ''' 送信中クレームの開始時刻 (UTC)。送信前に永続化し、送信完了で消す。
+    ''' クレームが残ったまま次回起動した場合は「送信中に終了し、投稿されたか
+    ''' 不明」として NeedsConfirmation へ落とし、自動再送しない (二重投稿防止)。
+    ''' </summary>
+    Public Property InFlightSinceUtc As DateTime? = Nothing
 
     <JsonIgnore>
     Public ReadOnly Property WebhookUrl As String
@@ -78,24 +84,32 @@ Public Class PersistentRetryQueue
                     End If
                 End If
             Catch
-                ' 壊れたキューファイルで起動を止めない。空として扱う。
+                ' 壊れたキューファイルで起動を止めない。空として扱うが、
+                ' 次回保存で上書き消失しないよう元ファイルを退避しておく。
+                SettingsFileGuard.BackupCorruptFile(filePath)
                 items.Clear()
             End Try
+
+            ' 送信中クレームが残っている項目は、前回送信中に終了したもの。
+            ' 投稿されたか不明なので自動再送せず、要確認へ落とす。
+            Dim interrupted As Boolean = False
+            For Each item In items
+                If item.InFlightSinceUtc.HasValue Then
+                    item.InFlightSinceUtc = Nothing
+                    item.Kind = SendFailureKind.NeedsConfirmation
+                    item.LastError = "InterruptedDuringSend"
+                    interrupted = True
+                End If
+            Next
+            If interrupted Then Save()
         End SyncLock
     End Sub
 
     ''' <summary>一時ファイルへ書いてから置換する (書き込み途中の破損を避ける)。</summary>
     Public Sub Save()
         SyncLock syncRoot
-            Dim folder As String = Path.GetDirectoryName(filePath)
-            If Not String.IsNullOrEmpty(folder) Then Directory.CreateDirectory(folder)
-            Dim tempPath As String = filePath & ".tmp"
-            File.WriteAllText(tempPath, JsonConvert.SerializeObject(items, Formatting.Indented))
-            If File.Exists(filePath) Then
-                File.Replace(tempPath, filePath, Nothing)
-            Else
-                File.Move(tempPath, filePath)
-            End If
+            SettingsFileGuard.WriteAllTextAtomic(
+                filePath, JsonConvert.SerializeObject(items, Formatting.Indented))
         End SyncLock
     End Sub
 
@@ -111,6 +125,19 @@ Public Class PersistentRetryQueue
         SyncLock syncRoot
             Dim existing = items.FirstOrDefault(Function(i) i.DedupKey = key)
             If existing IsNot Nothing Then
+                ' 既存項目がある状態で再び失敗した場合、分類を安全側へ寄せる。
+                ' 特に「自動再送可」だった項目が結果不明 (要確認) で失敗したら、
+                ' 投稿済みの可能性があるため自動再送を止める。
+                If existing.Kind = SendFailureKind.Retryable AndAlso
+                   result.Kind <> SendFailureKind.Retryable Then
+                    existing.Kind = result.Kind
+                End If
+                If String.IsNullOrEmpty(existing.WorldName) AndAlso
+                   Not String.IsNullOrEmpty(worldName) Then
+                    existing.WorldName = worldName
+                End If
+                existing.LastError = If(result.Message, String.Empty)
+                Save()
                 Return existing
             End If
 
@@ -132,15 +159,53 @@ Public Class PersistentRetryQueue
         End SyncLock
     End Function
 
-    ''' <summary>自動再送の期限が来ている項目。</summary>
+    ''' <summary>自動再送の期限が来ている項目 (送信中クレーム済みは除く)。</summary>
     Public Function DueItems(nowUtc As DateTime) As List(Of RetryQueueItem)
         SyncLock syncRoot
-            Return items.Where(Function(i) i.IsAutoRetryable AndAlso i.NextAttemptUtc <= nowUtc).ToList()
+            Return items.Where(Function(i) i.IsAutoRetryable AndAlso
+                                           Not i.InFlightSinceUtc.HasValue AndAlso
+                                           i.NextAttemptUtc <= nowUtc).ToList()
+        End SyncLock
+    End Function
+
+    ''' <summary>
+    ''' 項目を「送信中」としてクレームし、送信前に永続化する。
+    ''' 既にクレーム済み (手動/自動再送が競合した等) なら False を返し、
+    ''' 呼び出し側は送信しないこと (二重投稿防止)。
+    ''' </summary>
+    Public Function TryClaim(item As RetryQueueItem,
+                             Optional nowUtc As DateTime? = Nothing) As Boolean
+        SyncLock syncRoot
+            If Not items.Contains(item) OrElse item.InFlightSinceUtc.HasValue Then
+                Return False
+            End If
+            item.InFlightSinceUtc = If(nowUtc, DateTime.UtcNow)
+            Save()
+            Return True
+        End SyncLock
+    End Function
+
+    ''' <summary>
+    ''' キュー外の送信 (通常検知・連写等) が成功したときに、同じ写真×同じ
+    ''' 送信先の残留項目を取り除く。残しておくと後で再送され二重投稿になる。
+    ''' 取り除いた件数を返す。
+    ''' </summary>
+    Public Function RemoveSent(imagePaths As IEnumerable(Of String),
+                               webhookUrl As String) As Integer
+        If imagePaths Is Nothing OrElse String.IsNullOrEmpty(webhookUrl) Then Return 0
+        Dim keys As New HashSet(Of String)(
+            imagePaths.Select(Function(p) BuildDedupKey(p, webhookUrl)))
+        SyncLock syncRoot
+            Dim removed As Integer = items.RemoveAll(
+                Function(i) keys.Contains(i.DedupKey))
+            If removed > 0 Then Save()
+            Return removed
         End SyncLock
     End Function
 
     Public Sub MarkSuccess(item As RetryQueueItem)
         SyncLock syncRoot
+            item.InFlightSinceUtc = Nothing
             items.Remove(item)
             Save()
         End SyncLock
@@ -154,6 +219,7 @@ Public Class PersistentRetryQueue
                            Optional nowUtc As DateTime? = Nothing)
         Dim now As DateTime = If(nowUtc, DateTime.UtcNow)
         SyncLock syncRoot
+            item.InFlightSinceUtc = Nothing
             item.Attempts += 1
             item.LastError = If(result.Message, String.Empty)
             If result.Kind = SendFailureKind.Retryable AndAlso item.Attempts < MaxAutoAttempts Then

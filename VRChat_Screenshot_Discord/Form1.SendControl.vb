@@ -289,10 +289,16 @@ Partial Class Form1
         Next
     End Function
 
-    ''' <summary>送信し、失敗したら永続リトライキューへ入れる。</summary>
+    ''' <summary>
+    ''' 送信し、失敗したら永続リトライキューへ入れる。
+    ''' 成功したら同じ写真×同じ送信先の残留キュー項目を取り除く
+    ''' (残すと後日の再送で二重投稿になる)。
+    ''' </summary>
     Friend Async Function SendWithQueueAsync(context As SendContext) As Task(Of SendResult)
         Dim result As SendResult = Await SendToDiscordCoreAsync(context)
-        If Not result.Success Then
+        If result.Success Then
+            NotifyExternalSendSuccess(context)
+        Else
             For Each imagePath In context.ImagePaths
                 EnqueueFailure(imagePath, context.WorldName,
                     New SendDestination With {.ServerName = context.ServerName,
@@ -301,6 +307,16 @@ Partial Class Form1
         End If
         Return result
     End Function
+
+    ''' <summary>
+    ''' キュー外の送信成功をリトライキューへ通知し、残留項目を除去する。
+    ''' Pro版の連写送信など、共通キューを通らない送信経路からも呼ぶ。
+    ''' </summary>
+    Friend Sub NotifyExternalSendSuccess(context As SendContext)
+        If retryQueue.RemoveSent(context.ImagePaths, context.WebhookUrl) > 0 Then
+            InvokeIfRequired(AddressOf RefreshQueueUI)
+        End If
+    End Sub
 
     Private Sub EnqueueFailure(imagePath As String, worldName As String,
                                dest As SendDestination, result As SendResult)
@@ -377,40 +393,72 @@ Partial Class Form1
     ''' 自動再送 (Retryable のみ)。NeedsConfirmation / Permanent は
     ''' 二重投稿・無駄な再送を避けるため自動では送らない。
     ''' </summary>
+    ''' <summary>
+    ''' キュー処理の排他ゲート。自動再送・手動再送・キュー消去で共有し、
+    ''' await 中に別の経路が同じ項目を送る競合 (二重投稿) を防ぐ。
+    ''' </summary>
+    Private Function TryBeginQueueProcessing() As Boolean
+        If queueProcessing Then Return False
+        queueProcessing = True
+        If btnManualResend IsNot Nothing Then btnManualResend.Enabled = False
+        If btnClearQueue IsNot Nothing Then btnClearQueue.Enabled = False
+        Return True
+    End Function
+
+    Private Sub EndQueueProcessing()
+        queueProcessing = False
+        If btnManualResend IsNot Nothing Then btnManualResend.Enabled = True
+        If btnClearQueue IsNot Nothing Then btnClearQueue.Enabled = True
+        InvokeIfRequired(AddressOf RefreshQueueUI)
+    End Sub
+
     Friend Async Function ProcessRetryQueueAsync() As Task
-        If queueProcessing Then Return
         Dim dueItems = retryQueue.DueItems(DateTime.UtcNow)
         If dueItems.Count = 0 Then Return
+        If Not TryBeginQueueProcessing() Then Return
 
-        queueProcessing = True
         Try
             For Each item In dueItems
-                If Not File.Exists(item.ImagePath) Then
-                    retryQueue.Remove(item)
-                    Continue For
-                End If
-                Dim worldName As String = item.WorldName
-                If String.IsNullOrEmpty(worldName) Then worldName = ResolveCurrentWorldName()
-                If String.IsNullOrEmpty(worldName) Then Continue For
-
-                Dim context As New SendContext With {
-                    .WebhookUrl = item.WebhookUrl,
-                    .ServerName = item.ServerName,
-                    .WorldName = worldName,
-                    .CaptureTime = File.GetCreationTime(item.ImagePath)}
-                context.ImagePaths.Add(item.ImagePath)
-
-                Dim result As SendResult = Await SendToDiscordCoreAsync(context)
-                If result.Success Then
-                    retryQueue.MarkSuccess(item)
-                Else
-                    retryQueue.MarkFailure(item, result)
-                End If
+                Await ResendQueueItemAsync(item)
             Next
         Finally
-            queueProcessing = False
-            InvokeIfRequired(AddressOf RefreshQueueUI)
+            EndQueueProcessing()
         End Try
+    End Function
+
+    ''' <summary>
+    ''' キュー項目を1件再送する。送信前にクレームを永続化し、
+    ''' クレームできない項目 (他経路が送信中) は送らない。
+    ''' </summary>
+    Private Async Function ResendQueueItemAsync(item As RetryQueueItem) As Task
+        If Not File.Exists(item.ImagePath) Then
+            retryQueue.Remove(item)
+            Return
+        End If
+        If String.IsNullOrEmpty(item.WebhookUrl) Then
+            ' Webhook URL を復号できない等。空URLへ送らず項目を残す
+            ' (暗号文は保持されているので、元の環境で開けば復旧できる)。
+            Return
+        End If
+        Dim worldName As String = item.WorldName
+        If String.IsNullOrEmpty(worldName) Then worldName = ResolveCurrentWorldName()
+        If String.IsNullOrEmpty(worldName) Then Return
+
+        If Not retryQueue.TryClaim(item) Then Return
+
+        Dim context As New SendContext With {
+            .WebhookUrl = item.WebhookUrl,
+            .ServerName = item.ServerName,
+            .WorldName = worldName,
+            .CaptureTime = File.GetCreationTime(item.ImagePath)}
+        context.ImagePaths.Add(item.ImagePath)
+
+        Dim result As SendResult = Await SendToDiscordCoreAsync(context)
+        If result.Success Then
+            retryQueue.MarkSuccess(item)
+        Else
+            retryQueue.MarkFailure(item, result)
+        End If
     End Function
 
     ' ------------------------------------------------------------------
@@ -440,34 +488,19 @@ Partial Class Form1
                                      GetLocalizedString("RetryQueueTitle"),
                                      MessageBoxButtons.YesNo, MessageBoxIcon.Warning)
         If answer <> DialogResult.Yes Then Return
-
-        For Each item In retryQueue.Snapshot()
-            If Not File.Exists(item.ImagePath) Then
-                retryQueue.Remove(item)
-                Continue For
-            End If
-            Dim worldName As String = item.WorldName
-            If String.IsNullOrEmpty(worldName) Then worldName = ResolveCurrentWorldName()
-            If String.IsNullOrEmpty(worldName) Then Continue For
-
-            Dim context As New SendContext With {
-                .WebhookUrl = item.WebhookUrl,
-                .ServerName = item.ServerName,
-                .WorldName = worldName,
-                .CaptureTime = File.GetCreationTime(item.ImagePath)}
-            context.ImagePaths.Add(item.ImagePath)
-
-            Dim result As SendResult = Await SendToDiscordCoreAsync(context)
-            If result.Success Then
-                retryQueue.MarkSuccess(item)
-            Else
-                retryQueue.MarkFailure(item, result)
-            End If
-        Next
-        RefreshQueueUI()
+        ' 自動再送と競合しないよう、同じゲートを通す (二重投稿防止)
+        If Not TryBeginQueueProcessing() Then Return
+        Try
+            For Each item In retryQueue.Snapshot()
+                Await ResendQueueItemAsync(item)
+            Next
+        Finally
+            EndQueueProcessing()
+        End Try
     End Sub
 
     Private Sub BtnClearQueue_Click(sender As Object, e As EventArgs)
+        If queueProcessing Then Return
         If retryQueue.Count = 0 Then Return
         Dim answer = MessageBox.Show(GetLocalizedString("ClearQueueConfirmMessage"),
                                      GetLocalizedString("RetryQueueTitle"),
@@ -522,8 +555,13 @@ Partial Class Form1
                 Dim profileRow As New SendProfileRow With {
                     .OnOff = row.Cells("onoff").Value IsNot Nothing AndAlso CBool(row.Cells("onoff").Value),
                     .ServerName = Convert.ToString(row.Cells("servername").Value)}
-                profileRow.WebhookUrl = WebhookSecretProtector.Unprotect(
-                    Convert.ToString(row.Cells("WebHookURL").Value))
+                Dim cellValue As String = Convert.ToString(row.Cells("WebHookURL").Value)
+                If WebhookSecretProtector.IsUndecryptable(cellValue) Then
+                    ' 復号できない暗号文は空へ潰さずそのまま保持する
+                    profileRow.WebhookUrlProtected = cellValue
+                Else
+                    profileRow.WebhookUrl = WebhookSecretProtector.Unprotect(cellValue)
+                End If
                 profile.Rows.Add(profileRow)
             End If
         Next
@@ -543,7 +581,10 @@ Partial Class Form1
             Dim dataRow = dataTable.NewRow()
             dataRow("onoff") = profileRow.OnOff
             dataRow("servername") = profileRow.ServerName
-            dataRow("WebHookURL") = profileRow.WebhookUrl
+            ' 復号できない暗号文はグリッドにも暗号文のまま入れ、保存で消さない
+            dataRow("WebHookURL") = If(
+                WebhookSecretProtector.IsUndecryptable(profileRow.WebhookUrlProtected),
+                profileRow.WebhookUrlProtected, profileRow.WebhookUrl)
             dataTable.Rows.Add(dataRow)
         Next
         DataGridView1.DataSource = dataTable

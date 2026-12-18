@@ -27,6 +27,7 @@ Module FeatureSelfTests
             TestProfileStore(tempRoot)
             TestPngCompleteness(tempRoot)
             TestImagePreparer(tempRoot)
+            TestReviewHardening(tempRoot)
         Finally
             Try
                 Directory.Delete(tempRoot, True)
@@ -261,6 +262,110 @@ Module FeatureSelfTests
         Dim under = DiscordImagePreparer.Prepare(pngPath, originalSize + 1024, True)
         Check("上限以下では原画のまま",
               Not under.WasConverted AndAlso under.FileName.EndsWith(".png"), "under limit")
+    End Sub
+
+    ' 代替レビュー指摘 (再送競合/残留項目/送信中永続化/旧形式移行/
+    ' DPAPI復号失敗/破損設定) の回帰テスト。モック・一時ファイルのみ。
+    Private Sub TestReviewHardening(tempRoot As String)
+        Dim now As DateTime = DateTime.UtcNow
+        Dim retryable = SendResult.FromHttpStatus(HttpStatusCode.TooManyRequests)
+        Dim needsConfirm = SendResult.FromHttpStatus(HttpStatusCode.InternalServerError)
+
+        ' --- 送信中クレーム: 二重クレーム不可、期限到来でも対象外 ---
+        Dim img1 As String = Path.Combine(tempRoot, "claim.png")
+        File.WriteAllBytes(img1, New Byte() {1, 1, 1})
+        Dim qPath As String = Path.Combine(tempRoot, "ClaimQueue.json")
+        Dim q As New PersistentRetryQueue(qPath)
+        Dim item = q.Enqueue(img1, "WorldA", "server1", SampleWebhook, retryable, now)
+        Check("クレームできる", q.TryClaim(item, now), "claim")
+        Check("二重クレームはできない (手動/自動競合防止)",
+              Not q.TryClaim(item, now), "double claim blocked")
+        Check("クレーム中は自動再送対象でない",
+              q.DueItems(now.AddHours(2)).Count = 0, "claimed not due")
+        Check("クレームが永続化される",
+              File.ReadAllText(qPath).Contains("InFlightSinceUtc"), "persisted")
+
+        ' --- 送信中終了: 再読み込みで要確認へ落ち、自動再送されない ---
+        Dim q2 As New PersistentRetryQueue(qPath)
+        q2.Load()
+        Dim interrupted = q2.Snapshot()(0)
+        Check("送信中終了は要確認になる",
+              interrupted.Kind = SendFailureKind.NeedsConfirmation AndAlso
+              Not interrupted.InFlightSinceUtc.HasValue AndAlso
+              q2.DueItems(now.AddHours(2)).Count = 0, "interrupted -> needs confirmation")
+
+        ' --- 既存項目の分類エスカレーション (自動再送可 -> 要確認) ---
+        Dim img2 As String = Path.Combine(tempRoot, "escalate.png")
+        File.WriteAllBytes(img2, New Byte() {2, 2, 2})
+        Dim esc = q2.Enqueue(img2, "WorldA", "server1", SampleWebhook, retryable, now)
+        Dim esc2 = q2.Enqueue(img2, "WorldA", "server1", SampleWebhook, needsConfirm, now)
+        Check("結果不明で失敗したら自動再送を止める",
+              esc.Id = esc2.Id AndAlso esc2.Kind = SendFailureKind.NeedsConfirmation,
+              "escalated")
+
+        ' --- キュー外成功で残留項目が消える ---
+        Dim removed As Integer = q2.RemoveSent({img2}, SampleWebhook)
+        Check("キュー外成功で残留項目を除去する",
+              removed = 1 AndAlso q2.Snapshot().All(Function(i) i.Id <> esc.Id),
+              "removed=" & removed)
+        Check("別送信先の成功では消えない",
+              q2.RemoveSent({img1}, SampleWebhook & "x") = 0, "other destination kept")
+
+        ' --- プロファイル旧形式: 平文 WebhookUrl フィールド (混在) の移行 ---
+        Dim mixedPath As String = Path.Combine(tempRoot, "MixedProfiles.json")
+        Dim protectedSample As String = WebhookSecretProtector.Protect(SampleWebhook)
+        File.WriteAllText(mixedPath,
+            "[{""Name"":""新"",""Rows"":[{""OnOff"":true,""ServerName"":""a"",""WebhookUrlProtected"":""" &
+            protectedSample & """}]}," &
+            "{""Name"":""旧"",""Rows"":[{""OnOff"":true,""ServerName"":""b"",""WebhookUrl"":""" &
+            SampleWebhook & """}]}]")
+        Dim mixed As New SendProfileStore(mixedPath)
+        mixed.Load()
+        Check("混在した旧平文フィールドを読める",
+              mixed.Find("旧") IsNot Nothing AndAlso
+              mixed.Find("旧").Rows(0).WebhookUrl = SampleWebhook, "legacy field read")
+        Check("混在でも移行が必要と判定する", mixed.MigrationNeeded, "migration needed")
+        mixed.Save()
+        Check("移行後は平文が残らない",
+              Not File.ReadAllText(mixedPath).Contains("SECRET"), "migrated")
+
+        ' --- DPAPI復号失敗: 暗号文が保存で消えない ---
+        Dim broken As String = WebhookSecretProtector.ProtectedPrefix &
+            Convert.ToBase64String(New Byte() {9, 8, 7, 6, 5})
+        Check("復号できない暗号文を判定できる",
+              WebhookSecretProtector.IsUndecryptable(broken), "undecryptable")
+        Dim brokenPath As String = Path.Combine(tempRoot, "BrokenProfiles.json")
+        File.WriteAllText(brokenPath,
+            "[{""Name"":""壊"",""Rows"":[{""OnOff"":true,""ServerName"":""s"",""WebhookUrlProtected"":""" &
+            broken & """}]}]")
+        Dim brokenStore As New SendProfileStore(brokenPath)
+        brokenStore.Load()
+        brokenStore.Save()
+        Check("復号失敗でも暗号文が保持される",
+              File.ReadAllText(brokenPath).Contains(broken), "ciphertext kept")
+
+        ' --- 破損設定: 退避コピーが残り、上書きで消えない ---
+        Dim corruptPath As String = Path.Combine(tempRoot, "CorruptQueue.json")
+        File.WriteAllText(corruptPath, "{ this is not json ]")
+        Dim corruptQueue As New PersistentRetryQueue(corruptPath)
+        corruptQueue.Load()
+        Dim backups = Directory.GetFiles(tempRoot, "CorruptQueue.json.corrupt-*")
+        Check("破損キューは空として読める", corruptQueue.Count = 0, "empty")
+        Check("破損ファイルが退避される",
+              backups.Length = 1 AndAlso
+              File.ReadAllText(backups(0)).Contains("not json"), "backup kept")
+        corruptQueue.Enqueue(img1, "WorldA", "server1", SampleWebhook, retryable, now)
+        Check("保存後も退避コピーが残る",
+              File.Exists(backups(0)) AndAlso
+              File.ReadAllText(backups(0)).Contains("not json"), "backup survives save")
+
+        Dim corruptProfilePath As String = Path.Combine(tempRoot, "CorruptProfiles.json")
+        File.WriteAllText(corruptProfilePath, "[[[")
+        Dim corruptStore As New SendProfileStore(corruptProfilePath)
+        corruptStore.Load()
+        Check("破損プロファイルも退避される",
+              Directory.GetFiles(tempRoot, "CorruptProfiles.json.corrupt-*").Length = 1,
+              "profile backup")
     End Sub
 
 End Module
