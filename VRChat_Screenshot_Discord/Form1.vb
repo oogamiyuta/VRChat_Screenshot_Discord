@@ -688,23 +688,34 @@ Public Class Form1
 
         Dim needsMigration As Boolean = False
         If File.Exists(filePath) Then
-            Dim jsonData As String = File.ReadAllText(filePath)
-            Dim rows = JsonConvert.DeserializeObject(Of List(Of Dictionary(Of String, Object)))(jsonData)
-            If rows IsNot Nothing Then
-                For Each row In rows
-                    Dim dataRow = dataTable.NewRow()
-                    dataRow("onoff") = Convert.ToBoolean(row("onoff"))
-                    dataRow("servername") = Convert.ToString(row("servername"))
-                    Dim storedUrl As String = Convert.ToString(row("WebHookURL"))
-                    ' 旧形式の平文はそのまま読み込み、DPAPI暗号化へ移行する (decision25)
-                    If Not String.IsNullOrEmpty(storedUrl) AndAlso
-                       Not WebhookSecretProtector.IsProtected(storedUrl) Then
-                        needsMigration = True
-                    End If
-                    dataRow("WebHookURL") = WebhookSecretProtector.Unprotect(storedUrl)
-                    dataTable.Rows.Add(dataRow)
-                Next
-            End If
+            Try
+                Dim jsonData As String = File.ReadAllText(filePath)
+                Dim rows = JsonConvert.DeserializeObject(Of List(Of Dictionary(Of String, Object)))(jsonData)
+                If rows IsNot Nothing Then
+                    For Each row In rows
+                        Dim dataRow = dataTable.NewRow()
+                        dataRow("onoff") = Convert.ToBoolean(row("onoff"))
+                        dataRow("servername") = Convert.ToString(row("servername"))
+                        Dim storedUrl As String = Convert.ToString(row("WebHookURL"))
+                        ' 旧形式の平文はそのまま読み込み、DPAPI暗号化へ移行する (decision25)
+                        If Not String.IsNullOrEmpty(storedUrl) AndAlso
+                           Not WebhookSecretProtector.IsProtected(storedUrl) Then
+                            needsMigration = True
+                        End If
+                        ' 復号できない暗号文は空へ潰さず暗号文のまま保持する
+                        ' (保存し直しても消えず、元の環境で開けば復旧できる)
+                        dataRow("WebHookURL") = If(
+                            WebhookSecretProtector.IsUndecryptable(storedUrl),
+                            storedUrl, WebhookSecretProtector.Unprotect(storedUrl))
+                        dataTable.Rows.Add(dataRow)
+                    Next
+                End If
+            Catch
+                ' 破損した設定で起動を止めない。元ファイルは退避してから
+                ' 空として扱い、次回保存での上書き消失を防ぐ。
+                SettingsFileGuard.BackupCorruptFile(filePath)
+                dataTable.Clear()
+            End Try
         End If
 
         DataGridView1.DataSource = dataTable
@@ -736,10 +747,9 @@ Public Class Form1
         Next
         Dim jsonData As String = JsonConvert.SerializeObject(dataTable, Formatting.Indented)
         Dim filePath As String = Path.Combine(appDataPath, "DataGridViewData.json")
-        If Not Directory.Exists(appDataPath) Then
-            Directory.CreateDirectory(appDataPath)
-        End If
-        File.WriteAllText(filePath, jsonData)
+        ' 一時ファイル経由の原子的保存 (書き込み途中の破損防止)。
+        ' Protect は暗号化済み値をそのまま返すため、復号できない暗号文も保持される。
+        SettingsFileGuard.WriteAllTextAtomic(filePath, jsonData)
     End Sub
 
     Protected Overrides Sub OnFormClosing(e As FormClosingEventArgs)

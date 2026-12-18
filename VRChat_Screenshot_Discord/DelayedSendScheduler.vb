@@ -1,5 +1,6 @@
 ﻿Imports System.IO
 Imports Newtonsoft.Json
+Imports Newtonsoft.Json.Linq
 
 ''' <summary>
 ''' キャンセル猶予付き遅延送信のスケジューラ (decision30)。
@@ -139,45 +140,73 @@ Public Class SendProfileStore
         Try
             If Not File.Exists(filePath) Then Return
             Dim json As String = File.ReadAllText(filePath)
-            ' 旧形式の平文フィールド "WebhookUrl" を検知して移行対象にする
-            If json.Contains("""WebhookUrl""") AndAlso Not json.Contains("WebhookUrlProtected") Then
-                MigrationNeeded = True
-            End If
-            Dim loaded = JsonConvert.DeserializeObject(Of List(Of SendProfile))(json)
-            If loaded IsNot Nothing Then
-                profiles.AddRange(loaded)
-            End If
-            ' 暗号化されていない値が混ざっていたら移行対象
-            For Each profile In profiles
-                For Each row In profile.Rows
-                    If Not String.IsNullOrEmpty(row.WebhookUrlProtected) AndAlso
-                       Not WebhookSecretProtector.IsProtected(row.WebhookUrlProtected) Then
-                        MigrationNeeded = True
-                    End If
-                Next
+            If String.IsNullOrWhiteSpace(json) Then Return
+            ' 旧形式 (平文 "WebhookUrl" フィールド) も行単位で拾う。
+            ' 以前はファイル全体に WebhookUrlProtected が含まれると移行検知を
+            ' すり抜け、さらに平文フィールド自体が読み捨てられて値が消えていた。
+            Dim array = JArray.Parse(json)
+            For Each item In array.OfType(Of JObject)()
+                Dim profile As New SendProfile With {
+                    .Name = GetJsonString(item, "Name")}
+                Dim rows = TryCast(item("Rows"), JArray)
+                If rows IsNot Nothing Then
+                    For Each rowObj In rows.OfType(Of JObject)()
+                        Dim row As New SendProfileRow With {
+                            .OnOff = GetJsonBoolean(rowObj, "OnOff"),
+                            .ServerName = GetJsonString(rowObj, "ServerName")}
+                        Dim protectedValue As String = GetJsonString(rowObj, "WebhookUrlProtected")
+                        Dim legacyValue As String = GetJsonString(rowObj, "WebhookUrl")
+                        If Not String.IsNullOrEmpty(protectedValue) Then
+                            row.WebhookUrlProtected = protectedValue
+                            If Not WebhookSecretProtector.IsProtected(protectedValue) Then
+                                ' 暗号化フィールドに平文が入っている旧形式
+                                MigrationNeeded = True
+                            End If
+                        ElseIf Not String.IsNullOrEmpty(legacyValue) Then
+                            row.WebhookUrlProtected = legacyValue
+                            If Not WebhookSecretProtector.IsProtected(legacyValue) Then
+                                MigrationNeeded = True
+                            End If
+                        End If
+                        profile.Rows.Add(row)
+                    Next
+                End If
+                profiles.Add(profile)
             Next
         Catch
+            ' 破損時は退避してから空として扱う (次回保存での上書き消失防止)
+            SettingsFileGuard.BackupCorruptFile(filePath)
             profiles.Clear()
         End Try
     End Sub
 
+    Private Shared Function GetJsonString(obj As JObject, key As String) As String
+        Dim token = obj(key)
+        If token Is Nothing OrElse token.Type = JTokenType.Null Then Return String.Empty
+        Return token.ToString()
+    End Function
+
+    Private Shared Function GetJsonBoolean(obj As JObject, key As String) As Boolean
+        Dim token = obj(key)
+        If token Is Nothing Then Return False
+        Dim value As Boolean
+        Return Boolean.TryParse(token.ToString(), value) AndAlso value
+    End Function
+
     Public Sub Save()
-        Dim folder As String = Path.GetDirectoryName(filePath)
-        If Not String.IsNullOrEmpty(folder) Then Directory.CreateDirectory(folder)
-        ' 保存前に全行を暗号化状態へ揃える (平文移行)
+        ' 保存前に全行を暗号化状態へ揃える (平文移行)。
+        ' ただし復号できない暗号文は空文字へ潰さず、そのまま保持する
+        ' (別ユーザー/別PCで開いただけで設定が消えるのを防ぐ)。
         For Each profile In profiles
             For Each row In profile.Rows
-                row.WebhookUrlProtected = WebhookSecretProtector.Protect(
-                    WebhookSecretProtector.Unprotect(row.WebhookUrlProtected))
+                If Not WebhookSecretProtector.IsUndecryptable(row.WebhookUrlProtected) Then
+                    row.WebhookUrlProtected = WebhookSecretProtector.Protect(
+                        WebhookSecretProtector.Unprotect(row.WebhookUrlProtected))
+                End If
             Next
         Next
-        Dim tempPath As String = filePath & ".tmp"
-        File.WriteAllText(tempPath, JsonConvert.SerializeObject(profiles, Formatting.Indented))
-        If File.Exists(filePath) Then
-            File.Replace(tempPath, filePath, Nothing)
-        Else
-            File.Move(tempPath, filePath)
-        End If
+        SettingsFileGuard.WriteAllTextAtomic(
+            filePath, JsonConvert.SerializeObject(profiles, Formatting.Indented))
         MigrationNeeded = False
     End Sub
 

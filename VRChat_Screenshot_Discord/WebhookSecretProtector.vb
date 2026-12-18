@@ -1,4 +1,5 @@
-﻿Imports System.Runtime.InteropServices
+﻿Imports System.IO
+Imports System.Runtime.InteropServices
 Imports System.Security.Cryptography
 Imports System.Text
 
@@ -85,6 +86,35 @@ Public Module WebhookSecretProtector
         End Try
     End Function
 
+    ''' <summary>
+    ''' 復号を試みる。平文 (旧形式) と空文字はそのまま成功扱い。
+    ''' DPAPI 暗号文なのに復号できない場合 (別ユーザー/別PCへ設定を持ち込んだ等)
+    ''' だけ False を返す。呼び出し側はこのとき暗号文を空文字で上書きせず、
+    ''' 元の暗号文を保存し直して保持すること (復号失敗時の暗号文消失防止)。
+    ''' </summary>
+    Public Function TryUnprotect(storedValue As String, ByRef plainText As String) As Boolean
+        plainText = String.Empty
+        If String.IsNullOrEmpty(storedValue) Then Return True
+        If Not IsProtected(storedValue) Then
+            plainText = storedValue
+            Return True
+        End If
+        Try
+            Dim cipherBytes As Byte() = Convert.FromBase64String(storedValue.Substring(ProtectedPrefix.Length))
+            plainText = Encoding.UTF8.GetString(CryptTransform(cipherBytes, protect:=False))
+            Return True
+        Catch
+            plainText = String.Empty
+            Return False
+        End Try
+    End Function
+
+    ''' <summary>DPAPI 暗号文だがこの環境では復号できない値か。</summary>
+    Public Function IsUndecryptable(storedValue As String) As Boolean
+        Dim plain As String = String.Empty
+        Return IsProtected(storedValue) AndAlso Not TryUnprotect(storedValue, plain)
+    End Function
+
     ''' <summary>画面・ログ表示用のマスク。末尾4文字だけ残して識別できるようにする。</summary>
     Public Function MaskForDisplay(url As String) As String
         If String.IsNullOrEmpty(url) Then Return String.Empty
@@ -138,5 +168,54 @@ Public Module WebhookSecretProtector
             If outBlob.pbData <> IntPtr.Zero Then LocalFree(outBlob.pbData)
         End Try
     End Function
+
+End Module
+
+''' <summary>
+''' 設定ファイル破損時の退避と原子的な保存。
+''' JSON が壊れていて読み込めなかった場合、そのまま空として扱って次回保存で
+''' 上書きすると、復旧できたはずの元データが消えてしまう。読み込み失敗時は
+''' 元ファイルを「.corrupt-日時」へコピー退避してから空として扱う
+''' (元ファイル自体は削除しない。退避コピーが残るので手で復旧できる)。
+''' WebhookSecretProtector と同じファイルに置くのは、無料版/Pro版/各セルフ
+''' テストの明示的な Compile 一覧すべてにこのファイルが含まれるため。
+''' </summary>
+Public Module SettingsFileGuard
+
+    ''' <summary>破損ファイルを退避コピーし、退避先パスを返す。失敗時は空文字。</summary>
+    Public Function BackupCorruptFile(filePath As String) As String
+        Try
+            If String.IsNullOrEmpty(filePath) OrElse Not File.Exists(filePath) Then
+                Return String.Empty
+            End If
+            Dim stamp As String = DateTime.Now.ToString("yyyyMMddHHmmss")
+            Dim backupPath As String = filePath & ".corrupt-" & stamp
+            Dim suffix As Integer = 1
+            While File.Exists(backupPath)
+                suffix += 1
+                backupPath = filePath & ".corrupt-" & stamp & "-" & suffix
+            End While
+            File.Copy(filePath, backupPath, overwrite:=False)
+            Return backupPath
+        Catch
+            Return String.Empty
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 一時ファイルへ書いてから置換する原子的な保存。
+    ''' 書き込み途中で電源が落ちても元のファイルが壊れない。
+    ''' </summary>
+    Public Sub WriteAllTextAtomic(filePath As String, contents As String)
+        Dim folder As String = Path.GetDirectoryName(filePath)
+        If Not String.IsNullOrEmpty(folder) Then Directory.CreateDirectory(folder)
+        Dim tempPath As String = filePath & ".tmp"
+        File.WriteAllText(tempPath, contents)
+        If File.Exists(filePath) Then
+            File.Replace(tempPath, filePath, Nothing)
+        Else
+            File.Move(tempPath, filePath)
+        End If
+    End Sub
 
 End Module
