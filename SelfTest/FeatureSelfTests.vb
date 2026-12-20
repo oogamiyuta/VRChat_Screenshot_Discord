@@ -28,6 +28,7 @@ Module FeatureSelfTests
             TestPngCompleteness(tempRoot)
             TestImagePreparer(tempRoot)
             TestReviewHardening(tempRoot)
+            TestImagePreparerOversized(tempRoot)
         Finally
             Try
                 Directory.Delete(tempRoot, True)
@@ -255,6 +256,24 @@ Module FeatureSelfTests
               tiny.Bytes.LongLength <= 20 * 1024 AndAlso tiny.Width < 1600,
               $"bytes={tiny.Bytes.LongLength}, width={tiny.Width}")
 
+        ' hub291: 変換情報 (変換前後サイズ・品質・倍率) が残り、原画ファイルは不変
+        Check("変換前後サイズと品質が記録される",
+              prepared.OriginalSizeBytes = originalSize AndAlso
+              prepared.FinalSizeBytes = prepared.Bytes.LongLength AndAlso
+              prepared.Quality >= 1 AndAlso prepared.Quality <= 100 AndAlso
+              prepared.Scale <= 1.0,
+              $"orig={prepared.OriginalSizeBytes}, final={prepared.FinalSizeBytes}, q={prepared.Quality}")
+        Dim described As String = DiscordImagePreparer.DescribeConversion(prepared)
+        Check("変換サマリに品質と前後サイズが入る",
+              described.Contains("quality=") AndAlso
+              described.Contains(originalSize.ToString()) AndAlso
+              described.Contains(prepared.Bytes.LongLength.ToString()),
+              described)
+        Check("長辺上限の倍率 (8Kは0.5、FHDは1.0)",
+              Math.Abs(DiscordImagePreparer.LongEdgeScale(7680, 4320) - 0.5) < 0.001 AndAlso
+              DiscordImagePreparer.LongEdgeScale(1920, 1080) = 1.0,
+              "long edge scale")
+
         Dim off = DiscordImagePreparer.Prepare(pngPath, 200 * 1024, False)
         Check("圧縮OFFでは原画のまま",
               Not off.WasConverted AndAlso off.Bytes.LongLength = originalSize, "compression off")
@@ -366,6 +385,38 @@ Module FeatureSelfTests
         Check("破損プロファイルも退避される",
               Directory.GetFiles(tempRoot, "CorruptProfiles.json.corrupt-*").Length = 1,
               "profile backup")
+    End Sub
+
+    ''' <summary>
+    ''' hub291: Discord上限 (10MB) を超える合成画像で、既定上限の Prepare が
+    ''' 上限以下へ変換し、原画ファイルを変更しないことを確認する。
+    ''' </summary>
+    Private Sub TestImagePreparerOversized(tempRoot As String)
+        Dim pngPath As String = Path.Combine(tempRoot, "oversized.png")
+        Dim random As New Random(1234)
+        Using bitmap As New Bitmap(2560, 1920)
+            ' 1px単位のノイズにする (2x2ブロックだとPNG圧縮が効いて上限を超えないため)
+            For y As Integer = 0 To bitmap.Height - 1
+                For x As Integer = 0 To bitmap.Width - 1
+                    bitmap.SetPixel(x, y, Color.FromArgb(random.Next(256), random.Next(256), random.Next(256)))
+                Next
+            Next
+            bitmap.Save(pngPath, ImageFormat.Png)
+        End Using
+
+        Dim originalBytes As Byte() = File.ReadAllBytes(pngPath)
+        Check("合成画像がDiscord上限を超える",
+              originalBytes.LongLength > DiscordImagePreparer.DiscordFileSizeLimitBytes,
+              "size=" & originalBytes.LongLength)
+
+        Dim prepared = DiscordImagePreparer.Prepare(pngPath)
+        Check("既定上限以下へ変換される",
+              prepared.WasConverted AndAlso
+              prepared.Bytes.LongLength <= DiscordImagePreparer.DiscordFileSizeLimitBytes,
+              $"bytes={prepared.Bytes.LongLength}, q={prepared.Quality}, scale={prepared.Scale}")
+        Check("原画ファイルは変更されない",
+              File.ReadAllBytes(pngPath).SequenceEqual(originalBytes),
+              "original unchanged")
     End Sub
 
 End Module

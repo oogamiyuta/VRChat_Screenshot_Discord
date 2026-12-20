@@ -631,6 +631,11 @@ Public Class Form1
 
             Dim prepared = DiscordImagePreparer.Prepare(
                 imagePath, DiscordImagePreparer.DiscordFileSizeLimitBytes, Compression.Checked)
+            If prepared.WasConverted Then
+                ' hub291: 送信専用コピーを縮小・圧縮したときだけ、変換前後サイズと品質をログへ残す (原画は不変)
+                Dim conversionLog As String = DiscordImagePreparer.DescribeConversion(prepared)
+                InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("ImageCompressedMessage") & ": " & conversionLog))
+            End If
 
             Dim boundary As String = "----WebKitFormBoundary" & DateTime.Now.Ticks.ToString("x")
             Using multipartContent = New MultipartFormDataContent(boundary)

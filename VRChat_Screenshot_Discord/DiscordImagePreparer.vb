@@ -11,6 +11,13 @@ Imports System.IO
 ''' 送信が失敗し、また JPEG 化してもファイル名が .png のままだった。
 ''' ここでは「品質二分探索 → 駄目なら解像度を段階的に縮小して再探索」し、
 ''' 変換時は拡張子を .jpg に変える。上限以下・圧縮OFFのときは原画のまま送る。
+''' 原画ファイル自体は読み取るだけで、決して書き換えない (送信専用コピーの変換)。
+'''
+''' hub291: 変換した場合は変換前後のサイズ・使ったJPEG品質・倍率・寸法を
+''' PreparedImage に残し、送信側がログへ記録できるようにした。また最初の
+''' 縮小段階として長辺上限 (MaxLongEdgePixels) を加えた: 8K級のスクリーン
+''' ショットを原寸のまま品質探索すると時間がかかるため、先に長辺を抑える。
+''' 無効化は従来どおり Compression 設定 (compressionEnabled=False) で行う。
 ''' </summary>
 Public Class PreparedImage
     Public Property Bytes As Byte()
@@ -19,6 +26,18 @@ Public Class PreparedImage
     Public Property WasConverted As Boolean = False
     Public Property Width As Integer = 0
     Public Property Height As Integer = 0
+    ''' <summary>変換前の元画像サイズ (bytes)。未変換時も入る。</summary>
+    Public Property OriginalSizeBytes As Long = 0
+    ''' <summary>変換に使ったJPEG品質 (1-100)。未変換時は 0。</summary>
+    Public Property Quality As Long = 0
+    ''' <summary>変換時の縮小倍率 (原寸=1.0)。未変換時は 1.0。</summary>
+    Public Property Scale As Double = 1.0
+    ''' <summary>変換後サイズ (bytes)。</summary>
+    Public ReadOnly Property FinalSizeBytes As Long
+        Get
+            Return If(Bytes Is Nothing, 0, Bytes.LongLength)
+        End Get
+    End Property
 End Class
 
 Public Module DiscordImagePreparer
@@ -28,6 +47,30 @@ Public Module DiscordImagePreparer
 
     Private Const MinQuality As Long = 10
     Private Const MaxQuality As Long = 100
+
+    ''' <summary>縮小の最初の段階で適用する長辺の上限 (px、4K相当)。</summary>
+    Public Const MaxLongEdgePixels As Integer = 3840
+
+    ''' <summary>長辺を MaxLongEdgePixels 以下にするための倍率 (不要なら 1.0)。</summary>
+    Public Function LongEdgeScale(width As Integer, height As Integer) As Double
+        Dim longEdge As Integer = Math.Max(width, height)
+        If longEdge <= MaxLongEdgePixels Then Return 1.0
+        Return MaxLongEdgePixels / CDbl(longEdge)
+    End Function
+
+    ''' <summary>
+    ''' ログ用の変換サマリ (変換前bytes -> 変換後bytes、品質、倍率、寸法)。
+    ''' 言語に依存しない数値だけの形式にし、送信側はそのまま記録できる。
+    ''' </summary>
+    Public Function DescribeConversion(prepared As PreparedImage) As String
+        If prepared Is Nothing Then Return String.Empty
+        If Not prepared.WasConverted Then
+            Return String.Format("{0} bytes (not converted)", prepared.OriginalSizeBytes)
+        End If
+        Return String.Format("{0} bytes -> {1} bytes (quality={2}, scale={3:0.00}, {4}x{5})",
+                             prepared.OriginalSizeBytes, prepared.FinalSizeBytes,
+                             prepared.Quality, prepared.Scale, prepared.Width, prepared.Height)
+    End Function
 
     ''' <summary>
     ''' 縮小段階 (原寸に対する倍率)。品質だけでは収まらない場合に順に試す。
@@ -60,21 +103,30 @@ Public Module DiscordImagePreparer
                 .Bytes = originalBytes,
                 .FileName = originalName,
                 .ContentType = ContentTypeForExtension(Path.GetExtension(originalName)),
-                .WasConverted = False}
+                .WasConverted = False,
+                .OriginalSizeBytes = originalBytes.LongLength}
         End If
 
         Using source As Image = Image.FromFile(imagePath)
             Dim best As Byte() = Nothing
             Dim bestSize As New Size(source.Width, source.Height)
+            Dim bestQuality As Long = 0
+            Dim bestScale As Double = 1.0
+            ' 長辺上限を全段階へ先行適用する (原寸が上限以下なら倍率は 1.0 のまま)
+            Dim edgeScale As Double = LongEdgeScale(source.Width, source.Height)
 
-            For Each scale In ScaleSteps()
+            For Each stepScale In ScaleSteps()
+                Dim scale As Double = stepScale * edgeScale
                 Dim targetSize As Size = ScaledSize(source.Width, source.Height, scale)
                 Using bitmap As Bitmap = RenderBitmap(source, targetSize)
-                    Dim candidate As Byte() = EncodeJpegBestQuality(bitmap, limitBytes)
+                    Dim encoded = EncodeJpegBestQuality(bitmap, limitBytes)
+                    Dim candidate As Byte() = encoded.Bytes
                     If candidate IsNot Nothing AndAlso
                        (best Is Nothing OrElse candidate.LongLength < best.LongLength) Then
                         best = candidate
                         bestSize = targetSize
+                        bestQuality = encoded.Quality
+                        bestScale = scale
                     End If
                     If best IsNot Nothing AndAlso best.LongLength <= limitBytes Then
                         Exit For
@@ -87,7 +139,8 @@ Public Module DiscordImagePreparer
                 Return New PreparedImage With {
                     .Bytes = originalBytes, .FileName = originalName,
                     .ContentType = ContentTypeForExtension(Path.GetExtension(originalName)),
-                    .WasConverted = False}
+                    .WasConverted = False,
+                    .OriginalSizeBytes = originalBytes.LongLength}
             End If
 
             Return New PreparedImage With {
@@ -96,7 +149,10 @@ Public Module DiscordImagePreparer
                 .ContentType = "image/jpeg",
                 .WasConverted = True,
                 .Width = bestSize.Width,
-                .Height = bestSize.Height}
+                .Height = bestSize.Height,
+                .OriginalSizeBytes = originalBytes.LongLength,
+                .Quality = bestQuality,
+                .Scale = bestScale}
         End Using
     End Function
 
@@ -105,31 +161,36 @@ Public Module DiscordImagePreparer
     ''' 最低品質でも収まらない場合は、その最低品質の結果を返す
     ''' (呼び出し側が縮小して再試行する)。
     ''' </summary>
-    Private Function EncodeJpegBestQuality(bitmap As Bitmap, limitBytes As Long) As Byte()
+    Private Function EncodeJpegBestQuality(bitmap As Bitmap, limitBytes As Long) As (Bytes As Byte(), Quality As Long)
         Dim encoder As ImageCodecInfo = ImageCodecInfo.GetImageEncoders().
             FirstOrDefault(Function(c) c.FormatID = ImageFormat.Jpeg.Guid)
-        If encoder Is Nothing Then Return Nothing
+        If encoder Is Nothing Then Return (Nothing, 0)
 
         Dim low As Long = MinQuality
         Dim high As Long = MaxQuality
         Dim bestFit As Byte() = Nothing
+        Dim bestFitQuality As Long = 0
         Dim smallest As Byte() = Nothing
+        Dim smallestQuality As Long = 0
 
         While low <= high
             Dim mid As Long = (low + high) \ 2
             Dim encoded As Byte() = EncodeJpeg(bitmap, encoder, mid)
             If smallest Is Nothing OrElse encoded.LongLength < smallest.LongLength Then
                 smallest = encoded
+                smallestQuality = mid
             End If
             If encoded.LongLength <= limitBytes Then
                 bestFit = encoded
+                bestFitQuality = mid
                 low = mid + 1
             Else
                 high = mid - 1
             End If
         End While
 
-        Return If(bestFit, smallest)
+        If bestFit IsNot Nothing Then Return (bestFit, bestFitQuality)
+        Return (smallest, smallestQuality)
     End Function
 
     Private Function EncodeJpeg(bitmap As Bitmap, encoder As ImageCodecInfo, quality As Long) As Byte()
