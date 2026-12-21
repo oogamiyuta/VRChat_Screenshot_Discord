@@ -67,6 +67,9 @@ Public Class Form1
             ' 送信コントロール (プロファイル/遅延送信/リトライキュー/マスク表示)
             InitializeSendControl()
 
+            ' 自己診断・Webhook振り分けタブ (hub task 309/304)
+            InitializeDiagnosisAndRouting()
+
             ' MSIX パッケージ時のみ: StartupTask チェックボックス追加
             InitializePackageStartup()
 

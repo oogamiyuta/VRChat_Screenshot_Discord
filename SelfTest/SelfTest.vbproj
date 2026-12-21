@@ -24,6 +24,8 @@
     <Compile Include="..\VRChat_Screenshot_Discord\DiscordImagePreparer.vb" Link="DiscordImagePreparer.vb" />
     <Compile Include="..\VRChat_Screenshot_Discord\DelayedSendScheduler.vb" Link="DelayedSendScheduler.vb" />
     <Compile Include="..\VRChat_Screenshot_Discord\FileReadyWaiter.vb" Link="FileReadyWaiter.vb" />
+    <Compile Include="..\VRChat_Screenshot_Discord\SelfDiagnosis.vb" Link="SelfDiagnosis.vb" />
+    <Compile Include="..\VRChat_Screenshot_Discord\WebhookRouting.vb" Link="WebhookRouting.vb" />
   </ItemGroup>
 
 </Project>
