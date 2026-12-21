@@ -485,6 +485,15 @@ Public Class Form1
             Math.Max(requiredHeaderWidth, requiredLabel2Width),
             Math.Max(requiredPathWidth, Math.Max(requiredGridWidth, tabsRequiredWidth)))
 
+        ' 送信コントロールタブ全体も最小サイズ計算に含める (Codexレビュー指摘対応。
+        ' タブ側は AutoScroll 化もしているため、既定サイズでも全行へ到達できる)
+        Dim sendControlPref As Size = Size.Empty
+        If sendControlRoot IsNot Nothing Then
+            sendControlPref = sendControlRoot.GetPreferredSize(Size.Empty)
+            requiredInnerWidth = Math.Max(requiredInnerWidth,
+                sendControlPref.Width + sendControlTabPage.Padding.Horizontal)
+        End If
+
         Dim tabBorderHorizontal As Integer = If(TabPage1.ClientSize.Width > 0 AndAlso TabControl1.Width > TabPage1.ClientSize.Width,
                                                 TabControl1.Width - TabPage1.ClientSize.Width,
                                                 LogicalToDeviceUnits(8))
@@ -503,6 +512,11 @@ Public Class Form1
                                               LogicalToDeviceUnits(28))
         Dim frameVertical As Integer = Math.Max(0, Me.Height - Me.ClientSize.Height)
         Dim requiredFormHeight As Integer = headerRowHeight + label2RowHeight + pathRowHeight + minListBoxHeight + ListBox1.Margin.Vertical + TabPage1.Padding.Vertical + tabBorderVertical + frameVertical
+        If sendControlRoot IsNot Nothing AndAlso Not sendControlPref.IsEmpty Then
+            Dim sendControlHeight As Integer = sendControlPref.Height +
+                sendControlTabPage.Padding.Vertical + tabBorderVertical + frameVertical
+            requiredFormHeight = Math.Max(requiredFormHeight, sendControlHeight)
+        End If
 
         Dim workingArea As Rectangle = Screen.FromControl(Me).WorkingArea
         Dim minWidth As Integer = Math.Min(Math.Max(requiredFormWidth, LogicalToDeviceUnits(660)), workingArea.Width)

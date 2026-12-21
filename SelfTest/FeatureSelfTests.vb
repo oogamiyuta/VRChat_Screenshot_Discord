@@ -31,6 +31,8 @@ Module FeatureSelfTests
             TestImagePreparerOversized(tempRoot)
             TestSendTimeOnlyConversion(tempRoot)
             TestWebhookRouter(tempRoot)
+            TestDelayedRoutingContext()
+            TestRoutingPendingQueue(tempRoot)
         Finally
             Try
                 Directory.Delete(tempRoot, True)
@@ -549,5 +551,91 @@ Module FeatureSelfTests
         Check("hub467 破損ルールは退避して空になる",
               brokenStore.Snapshot().Count = 0 AndAlso
               Directory.GetFiles(tempRoot, "RoutingRules.json.corrupt-*").Length = 1, "corrupt backup")
+    End Sub
+    ''' <summary>
+    ''' Codexレビュー指摘1: 遅延送信は撮影時点のルーティング文脈
+    ''' (ワールド名・ロケーション・インスタンス種別) を予約時に保持し、
+    ''' 期限到来時にその文脈がそのまま取り出せること。
+    ''' </summary>
+    Private Sub TestDelayedRoutingContext()
+        Dim scheduler As New DelayedSendScheduler()
+        Dim now As DateTime = DateTime.UtcNow
+        Dim ctx = VrChatLogParser.ParseRoutingContext(String.Join(Environment.NewLine, {
+            "2026.12.21 10:00:00 Log        -  [Behaviour] Joining wrld_aaaaaaaa:12345~friends(usr_x)~region(jp)",
+            "2026.12.21 10:00:01 Log        -  [Behaviour] Entering Room: Capture World"}))
+        Check("文脈パースでワールド/種別/ロケーションが揃う",
+              ctx.WorldName = "Capture World" AndAlso ctx.InstanceType = VrChatInstanceType.Friends AndAlso
+              ctx.LocationString.Contains("~friends("), "parsed context")
+        Dim pending = scheduler.Schedule("C:\pics\ctx.png", 5, now,
+                                         ctx.WorldName, ctx.LocationString, ctx.InstanceType)
+        Check("遅延予約が撮影時点の文脈を保持する",
+              pending.WorldName = "Capture World" AndAlso pending.InstanceType = VrChatInstanceType.Friends AndAlso
+              pending.LocationString = ctx.LocationString, "context stored")
+        Dim dup = scheduler.Schedule("C:\pics\ctx.png", 5, now, "Other World", "", VrChatInstanceType.Public)
+        Check("二重予約では先の文脈が保持される",
+              dup.Id = pending.Id AndAlso dup.WorldName = "Capture World", "first context wins")
+        Dim due = scheduler.TakeDue(now.AddSeconds(10))
+        Check("期限到来時も文脈がそのまま取り出せる",
+              due.Count = 1 AndAlso due(0).WorldName = "Capture World" AndAlso
+              due(0).InstanceType = VrChatInstanceType.Friends, "context at due")
+        Dim plain = scheduler.Schedule("C:\pics\plain.png", 5, now)
+        Check("文脈なし予約は空/Unknownになる",
+              plain.WorldName = "" AndAlso plain.InstanceType = VrChatInstanceType.Unknown, "empty context")
+    End Sub
+
+    ''' <summary>
+    ''' Codexレビュー指摘2: ワールド名未解決の写真は全送信先へキュー投入せず
+    ''' 「ルーティング保留」として1件だけ保持すること。再送時の送信先決定は
+    ''' ワールド名が解決できた場合のみルール評価で行い、未解決なら送信先を
+    ''' 決めない (False) こと。保留項目は自動再送対象外であること。
+    ''' </summary>
+    Private Sub TestRoutingPendingQueue(tempRoot As String)
+        Dim now As DateTime = DateTime.UtcNow
+        Dim imagePath As String = Path.Combine(tempRoot, "pending.png")
+        File.WriteAllBytes(imagePath, New Byte() {9, 9, 9})
+        Dim queuePath As String = Path.Combine(tempRoot, "PendingQueue.json")
+        Dim queue As New PersistentRetryQueue(queuePath)
+        Dim needsConfirm = SendResult.FromHttpStatus(HttpStatusCode.InternalServerError)
+        Dim item = queue.EnqueueRoutingPending(imagePath, needsConfirm,
+                                               "wrld_x:1~hidden(usr_a)", "FriendsPlus", now)
+        Check("保留は送信先なしで1件だけ入る",
+              queue.Count = 1 AndAlso item.RoutingPending AndAlso item.ServerName = "" AndAlso
+              item.WebhookUrl = "", "single pending item")
+        Check("保留は要確認で自動再送されない",
+              item.Kind = SendFailureKind.NeedsConfirmation AndAlso Not item.IsAutoRetryable AndAlso
+              queue.DueItems(now.AddHours(2)).Count = 0, "not auto retryable")
+        Check("保留ファイルにWebhook平文が残らない",
+              Not File.ReadAllText(queuePath).Contains("SECRET"), "no webhook stored")
+        Dim dup = queue.EnqueueRoutingPending(imagePath, needsConfirm, "", "", now)
+        Check("同じ写真の保留は二重に入らない",
+              queue.Count = 1 AndAlso dup.Id = item.Id, "dedup")
+        Check("保留の文脈 (ロケーション/種別) が保持される",
+              item.LocationString.Contains("~hidden(") AndAlso item.InstanceTypeName = "FriendsPlus",
+              "context stored")
+        Dim reloaded As New PersistentRetryQueue(queuePath)
+        reloaded.Load()
+        Check("保留が再起動後も残る",
+              reloaded.Count = 1 AndAlso reloaded.Snapshot()(0).RoutingPending, "persisted")
+
+        ' 再送時の送信先決定: 未解決なら決めない、解決できればルール評価する
+        Dim dests As New List(Of SendDestination) From {
+            New SendDestination With {.ServerName = "all", .WebhookUrl = SampleWebhook},
+            New SendDestination With {.ServerName = "friends-only", .WebhookUrl = SampleWebhook}}
+        Dim rules As New List(Of RoutingRule) From {
+            New RoutingRule With {.DestinationName = "friends-only", .InstanceType = "FriendsPlus"}}
+        Dim selected As List(Of SendDestination) = Nothing
+        Dim resolvedOk = WebhookRouter.TrySelectRoutingPendingDestinations(
+            dests, rules, "", VrChatInstanceType.Unknown, selected)
+        Check("未解決なら送信先を決めない (全送信先へ送らない)",
+              Not resolvedOk AndAlso selected.Count = 0, "unresolved keeps pending")
+        resolvedOk = WebhookRouter.TrySelectRoutingPendingDestinations(
+            dests, rules, "Capture World", VrChatInstanceType.Public, selected)
+        Check("解決時はルール評価で送信先を絞る (Publicでは種別先を除く)",
+              resolvedOk AndAlso selected.Count = 1 AndAlso selected(0).ServerName = "all",
+              "resolved filtered")
+        resolvedOk = WebhookRouter.TrySelectRoutingPendingDestinations(
+            dests, rules, "Capture World", VrChatInstanceType.FriendsPlus, selected)
+        Check("解決時は種別一致先も選ばれる",
+              resolvedOk AndAlso selected.Count = 2, "resolved includes matched")
     End Sub
 End Module

@@ -25,6 +25,17 @@ Public Enum VrChatInstanceType
 End Enum
 
 ''' <summary>
+''' 1枚の撮影に対するルーティング文脈 (ワールド名・ロケーション・
+''' インスタンス種別)。撮影時点で確定させ、遅延送信・再送でもこの文脈で
+''' 送信先を選ぶ (送信時点の現在地で選ばない)。
+''' </summary>
+Public Class RoutingContext
+    Public Property WorldName As String = String.Empty
+    Public Property LocationString As String = String.Empty
+    Public Property InstanceType As VrChatInstanceType = VrChatInstanceType.Unknown
+End Class
+
+''' <summary>
 ''' VRChat ログ (output_log) のテキストからワールド名とインスタンス種別を
 ''' 取り出す純粋関数群 (hub467)。ファイル IO は呼び出し側が行う。
 ''' </summary>
@@ -82,6 +93,15 @@ Public Module VrChatLogParser
     ''' <summary>ログテキストから直接インスタンス種別を得る。</summary>
     Public Function ExtractInstanceType(logText As String) As VrChatInstanceType
         Return ParseInstanceType(ExtractLocationString(logText))
+    End Function
+
+    ''' <summary>ログテキストからルーティング文脈をまとめて得る。</summary>
+    Public Function ParseRoutingContext(logText As String) As RoutingContext
+        Dim location As String = ExtractLocationString(logText)
+        Return New RoutingContext With {
+            .WorldName = ExtractWorldName(logText),
+            .LocationString = location,
+            .InstanceType = ParseInstanceType(location)}
     End Function
 
 End Module
@@ -155,6 +175,25 @@ Public Module WebhookRouter
             End If
         Next
         Return result
+    End Function
+
+    ''' <summary>
+    ''' ルーティング保留項目の再送可否と送信先を決める。
+    ''' ワールド名が解決できていない場合は False を返し、呼び出し側は
+    ''' 送信せず項目を保留のまま残すこと (ルーティング未評価のまま
+    ''' 全送信先へ送ることはしない = 安全側)。解決できた場合のみ
+    ''' ルール評価済みの送信先を selected へ返す (0件もありうる)。
+    ''' </summary>
+    Public Function TrySelectRoutingPendingDestinations(
+            destinations As List(Of SendDestination),
+            rules As List(Of RoutingRule),
+            resolvedWorldName As String,
+            instanceType As VrChatInstanceType,
+            ByRef selected As List(Of SendDestination)) As Boolean
+        selected = New List(Of SendDestination)
+        If String.IsNullOrEmpty(resolvedWorldName) Then Return False
+        selected = SelectDestinations(destinations, rules, resolvedWorldName, instanceType)
+        Return True
     End Function
 
 End Module

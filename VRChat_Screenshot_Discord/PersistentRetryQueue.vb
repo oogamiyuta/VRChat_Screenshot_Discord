@@ -30,6 +30,17 @@ Public Class RetryQueueItem
     ''' 不明」として NeedsConfirmation へ落とし、自動再送しない (二重投稿防止)。
     ''' </summary>
     Public Property InFlightSinceUtc As DateTime? = Nothing
+    ''' <summary>
+    ''' ルーティング保留 (Codexレビュー指摘対応): 撮影時にワールド名が
+    ''' 未解決だったため、送信先を決めずに保留した項目。Webhook は保持せず、
+    ''' 再送時にワールド名を解決できた場合に限りルール評価で送信先を決める。
+    ''' 解決できない場合は送信せず保留のまま残し、手動確認に委ねる。
+    ''' </summary>
+    Public Property RoutingPending As Boolean = False
+    ''' <summary>撮影時点のロケーション文字列 (ルーティング文脈)。</summary>
+    Public Property LocationString As String = String.Empty
+    ''' <summary>撮影時点のインスタンス種別名 (ルーティング文脈)。</summary>
+    Public Property InstanceTypeName As String = String.Empty
 
     <JsonIgnore>
     Public ReadOnly Property WebhookUrl As String
@@ -119,7 +130,9 @@ Public Class PersistentRetryQueue
     ''' </summary>
     Public Function Enqueue(imagePath As String, worldName As String, serverName As String,
                             webhookUrl As String, result As SendResult,
-                            Optional nowUtc As DateTime? = Nothing) As RetryQueueItem
+                            Optional nowUtc As DateTime? = Nothing,
+                            Optional locationString As String = "",
+                            Optional instanceTypeName As String = "") As RetryQueueItem
         Dim now As DateTime = If(nowUtc, DateTime.UtcNow)
         Dim key As String = BuildDedupKey(imagePath, webhookUrl)
         SyncLock syncRoot
@@ -136,6 +149,14 @@ Public Class PersistentRetryQueue
                    Not String.IsNullOrEmpty(worldName) Then
                     existing.WorldName = worldName
                 End If
+                If String.IsNullOrEmpty(existing.LocationString) AndAlso
+                   Not String.IsNullOrEmpty(locationString) Then
+                    existing.LocationString = locationString
+                End If
+                If String.IsNullOrEmpty(existing.InstanceTypeName) AndAlso
+                   Not String.IsNullOrEmpty(instanceTypeName) Then
+                    existing.InstanceTypeName = instanceTypeName
+                End If
                 existing.LastError = If(result.Message, String.Empty)
                 Save()
                 Return existing
@@ -151,7 +172,45 @@ Public Class PersistentRetryQueue
                 .CreatedUtc = now,
                 .NextAttemptUtc = now.Add(BackoffDelay(0)),
                 .LastError = If(result.Message, String.Empty),
-                .DedupKey = key
+                .DedupKey = key,
+                .LocationString = If(locationString, String.Empty),
+                .InstanceTypeName = If(instanceTypeName, String.Empty)
+            }
+            items.Add(item)
+            Save()
+            Return item
+        End SyncLock
+    End Function
+
+    ''' <summary>
+    ''' ワールド名未解決の写真を「ルーティング保留」として1件だけ入れる。
+    ''' 送信先・Webhook は保持しない (未評価のまま全送信先へ送らないため)。
+    ''' 同じ写真の保留が既にあれば二重に入れない。分類は NeedsConfirmation
+    ''' (自動再送対象外) とし、再送は手動確認経由でのみ行う。
+    ''' </summary>
+    Public Function EnqueueRoutingPending(imagePath As String, result As SendResult,
+                                          Optional locationString As String = "",
+                                          Optional instanceTypeName As String = "",
+                                          Optional nowUtc As DateTime? = Nothing) As RetryQueueItem
+        Dim now As DateTime = If(nowUtc, DateTime.UtcNow)
+        Dim key As String = BuildDedupKey(imagePath, "routing-pending")
+        SyncLock syncRoot
+            Dim existing = items.FirstOrDefault(Function(i) i.DedupKey = key)
+            If existing IsNot Nothing Then Return existing
+            Dim item As New RetryQueueItem With {
+                .ImagePath = imagePath,
+                .WorldName = String.Empty,
+                .ServerName = String.Empty,
+                .WebhookUrlProtected = String.Empty,
+                .Kind = SendFailureKind.NeedsConfirmation,
+                .Attempts = 0,
+                .CreatedUtc = now,
+                .NextAttemptUtc = now,
+                .LastError = If(result.Message, String.Empty),
+                .DedupKey = key,
+                .RoutingPending = True,
+                .LocationString = If(locationString, String.Empty),
+                .InstanceTypeName = If(instanceTypeName, String.Empty)
             }
             items.Add(item)
             Save()
