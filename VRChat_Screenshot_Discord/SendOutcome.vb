@@ -119,6 +119,8 @@ Public Class SendContext
     Public Property WebhookUrl As String = String.Empty
     Public Property ServerName As String = String.Empty
     Public Property WorldName As String = String.Empty
+    ''' <summary>hub467: 振り分けに使った VRChat インスタンス種別名 (表示・Pro連携用)。</summary>
+    Public Property InstanceTypeName As String = String.Empty
     Public Property ImagePaths As New List(Of String)
     Public Property CaptureTime As DateTime = DateTime.Now
     Public Property ExtraEmbedFields As New List(Of EmbedFieldInfo)

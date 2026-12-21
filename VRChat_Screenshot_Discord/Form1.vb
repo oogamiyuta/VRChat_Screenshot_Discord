@@ -569,17 +569,12 @@ Public Class Form1
             ' 読み取り専用でファイルを開く
             Using fs As New FileStream(logFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)
                 Using reader As New StreamReader(fs)
-                    Dim lines = reader.ReadToEnd().Split(Environment.NewLine)
-                    For Each line In lines.Reverse()
-                        If line.Contains("Entering Room:") Then
-                            Dim match = Regex.Match(line, "Entering Room: (.+)")
-                            If match.Success Then
-                                Dim worldName = match.Groups(1).Value
-                                InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("WorldNameDetectedMessage") & ": " & worldName))
-                                Return worldName
-                            End If
-                        End If
-                    Next
+                    ' パース本体は VrChatLogParser (hub467、セルフテスト対象) へ集約
+                    Dim worldName As String = VrChatLogParser.ExtractWorldName(reader.ReadToEnd())
+                    If Not String.IsNullOrEmpty(worldName) Then
+                        InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("WorldNameDetectedMessage") & ": " & worldName))
+                        Return worldName
+                    End If
                 End Using
             End Using
         Catch ex As Exception
@@ -631,6 +626,11 @@ Public Class Form1
 
             Dim prepared = DiscordImagePreparer.Prepare(
                 imagePath, DiscordImagePreparer.DiscordFileSizeLimitBytes, Compression.Checked)
+            If Not prepared.OriginalUnchangedVerified Then
+                ' hub452: 「送信時だけ変換・元ファイル不変」の前提が崩れたら送らない
+                ' (結果不明として扱われ、自動再送されず手動再送に委ねられる)
+                Throw New InvalidOperationException("OriginalFileChangedDuringPrepare")
+            End If
             If prepared.WasConverted Then
                 ' hub291: 送信専用コピーを縮小・圧縮したときだけ、変換前後サイズと品質をログへ残す (原画は不変)
                 Dim conversionLog As String = DiscordImagePreparer.DescribeConversion(prepared)

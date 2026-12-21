@@ -38,6 +38,12 @@ Public Class PreparedImage
             Return If(Bytes Is Nothing, 0, Bytes.LongLength)
         End Get
     End Property
+    ''' <summary>
+    ''' hub452: 変換が「送信時だけの一時変換」であり、元ファイルが
+    ''' Prepare の前後で不変だった (ハッシュ・サイズ・更新時刻で照合) か。
+    ''' Prepare が全経路で設定する。送信側は False のとき送信を中止する。
+    ''' </summary>
+    Public Property OriginalUnchangedVerified As Boolean = False
 End Class
 
 Public Module DiscordImagePreparer
@@ -97,6 +103,9 @@ Public Module DiscordImagePreparer
                             Optional compressionEnabled As Boolean = True) As PreparedImage
         Dim originalBytes As Byte() = File.ReadAllBytes(imagePath)
         Dim originalName As String = Path.GetFileName(imagePath)
+        ' hub452: 元ファイル不変の検証用指紋 (送信時だけ変換し、元は書き換えない保証)
+        Dim originalHash As String = ComputeContentHash(originalBytes)
+        Dim originalWriteUtc As DateTime = File.GetLastWriteTimeUtc(imagePath)
 
         If Not compressionEnabled OrElse originalBytes.LongLength <= limitBytes Then
             Return New PreparedImage With {
@@ -104,7 +113,9 @@ Public Module DiscordImagePreparer
                 .FileName = originalName,
                 .ContentType = ContentTypeForExtension(Path.GetExtension(originalName)),
                 .WasConverted = False,
-                .OriginalSizeBytes = originalBytes.LongLength}
+                .OriginalSizeBytes = originalBytes.LongLength,
+                .OriginalUnchangedVerified = VerifyOriginalUnchanged(
+                    imagePath, originalHash, originalBytes.LongLength, originalWriteUtc)}
         End If
 
         Using source As Image = Image.FromFile(imagePath)
@@ -140,7 +151,9 @@ Public Module DiscordImagePreparer
                     .Bytes = originalBytes, .FileName = originalName,
                     .ContentType = ContentTypeForExtension(Path.GetExtension(originalName)),
                     .WasConverted = False,
-                    .OriginalSizeBytes = originalBytes.LongLength}
+                    .OriginalSizeBytes = originalBytes.LongLength,
+                    .OriginalUnchangedVerified = VerifyOriginalUnchanged(
+                        imagePath, originalHash, originalBytes.LongLength, originalWriteUtc)}
             End If
 
             Return New PreparedImage With {
@@ -152,7 +165,9 @@ Public Module DiscordImagePreparer
                 .Height = bestSize.Height,
                 .OriginalSizeBytes = originalBytes.LongLength,
                 .Quality = bestQuality,
-                .Scale = bestScale}
+                .Scale = bestScale,
+                .OriginalUnchangedVerified = VerifyOriginalUnchanged(
+                    imagePath, originalHash, originalBytes.LongLength, originalWriteUtc)}
         End Using
     End Function
 
@@ -214,6 +229,29 @@ Public Module DiscordImagePreparer
             g.DrawImage(source, 0, 0, targetSize.Width, targetSize.Height)
         End Using
         Return bitmap
+    End Function
+
+    ''' <summary>バイト列の SHA-256 (16進小文字)。元ファイル不変の照合用 (hub452)。</summary>
+    Public Function ComputeContentHash(bytes As Byte()) As String
+        If bytes Is Nothing Then Return String.Empty
+        Return Convert.ToHexString(Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant()
+    End Function
+
+    ''' <summary>
+    ''' 元ファイルが指紋取得時から変わっていないか (サイズ・更新時刻・内容ハッシュ)。
+    ''' 読み取り自体に失敗した場合は「不変を確認できない」として False。
+    ''' </summary>
+    Public Function VerifyOriginalUnchanged(imagePath As String, expectedHash As String,
+                                            expectedLength As Long, expectedWriteUtc As DateTime) As Boolean
+        Try
+            Dim info As New FileInfo(imagePath)
+            If Not info.Exists Then Return False
+            If info.Length <> expectedLength Then Return False
+            If info.LastWriteTimeUtc <> expectedWriteUtc Then Return False
+            Return ComputeContentHash(File.ReadAllBytes(imagePath)) = expectedHash
+        Catch
+            Return False
+        End Try
     End Function
 
     Public Function ContentTypeForExtension(extension As String) As String

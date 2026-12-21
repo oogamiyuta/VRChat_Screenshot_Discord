@@ -18,6 +18,8 @@ Partial Class Form1
     Private ReadOnly profileStore As New SendProfileStore(
         Path.Combine(PackageStartup.SettingsFolderPath(), "SendProfiles.json"))
     Private ReadOnly delayedScheduler As New DelayedSendScheduler()
+    Private ReadOnly routingStore As New RoutingRuleStore(
+        Path.Combine(PackageStartup.SettingsFolderPath(), "RoutingRules.json"))
 
     Private sendControlTabPage As TabPage
     Private cmbProfile As ComboBox
@@ -32,6 +34,12 @@ Partial Class Form1
     Private lblQueueCount As Label
     Private btnManualResend As Button
     Private btnClearQueue As Button
+    Private cmbRouteDestination As ComboBox
+    Private txtRouteWorld As TextBox
+    Private cmbRouteInstance As ComboBox
+    Private btnRouteAdd As Button
+    Private btnRouteDelete As Button
+    Private lstRoutingRules As ListBox
     Private sendControlTimer As System.Windows.Forms.Timer
     Private queueProcessing As Boolean = False
 
@@ -56,6 +64,7 @@ Partial Class Form1
         BuildSendControlTab()
 
         retryQueue.Load()
+        routingStore.Load()
         profileStore.Load()
         If profileStore.MigrationNeeded Then
             ' 平文で保存されていたプロファイルを DPAPI 暗号化へ移行
@@ -76,6 +85,9 @@ Partial Class Form1
         ' Webhook URL のマスク表示 (decision25)
         AddHandler DataGridView1.CellFormatting, AddressOf GridCellFormatting_MaskWebhook
         AddHandler DataGridView1.EditingControlShowing, AddressOf GridEditingControlShowing_MaskWebhook
+
+        ' 送信コントロールタブを開くたびに振り分け先候補 (グリッドのサーバー名) を更新
+        AddHandler TabControl1.SelectedIndexChanged, Sub() RefreshRoutingUI()
 
         ' 遅延送信の期限確認と、リトライキューの自動再送を定期実行
         sendControlTimer = New System.Windows.Forms.Timer() With {.Interval = 1000}
@@ -150,9 +162,32 @@ Partial Class Form1
         queueButtons.Controls.Add(btnClearQueue, 0, 1)
         Dim queueRow = MakeListRow(lstRetryQueue, queueButtons)
 
+        ' --- 振り分けルール (hub467) ---
+        Dim lblRouting As New Label() With {
+            .Name = "lblRouting", .AutoSize = True, .Margin = New Padding(0, 9, 0, 3)}
+        cmbRouteDestination = New ComboBox() With {
+            .Name = "cmbRouteDestination", .DropDownStyle = ComboBoxStyle.DropDown,
+            .Size = New Size(160, 23), .Margin = New Padding(0, 3, 6, 3)}
+        txtRouteWorld = New TextBox() With {
+            .Name = "txtRouteWorld", .Size = New Size(200, 23), .Margin = New Padding(0, 3, 6, 3)}
+        cmbRouteInstance = New ComboBox() With {
+            .Name = "cmbRouteInstance", .DropDownStyle = ComboBoxStyle.DropDownList,
+            .Size = New Size(120, 23), .Margin = New Padding(0, 3, 6, 3)}
+        cmbRouteInstance.Items.AddRange(New Object() {"*", "Public", "FriendsPlus", "Friends",
+            "InvitePlus", "Invite", "GroupPublic", "GroupPlus", "Group"})
+        cmbRouteInstance.SelectedIndex = 0
+        btnRouteAdd = MakeButton("btnRouteAdd", AddressOf BtnRouteAdd_Click)
+        Dim routeEditRow = MakeRow(cmbRouteDestination, txtRouteWorld, cmbRouteInstance, btnRouteAdd)
+        lstRoutingRules = New ListBox() With {
+            .Name = "lstRoutingRules", .Dock = DockStyle.Fill,
+            .Height = 70, .Margin = New Padding(0, 3, 6, 0)}
+        btnRouteDelete = MakeButton("btnRouteDelete", AddressOf BtnRouteDelete_Click)
+        Dim routeListRow = MakeListRow(lstRoutingRules, btnRouteDelete)
+
         Dim controls As Control() = {lblProfile, profileSelectRow, lblProfileName, profileSaveRow,
                                      delayRow, lblPending, pendingRow,
-                                     lblQueueTitle, lblQueueCount, queueRow}
+                                     lblQueueTitle, lblQueueCount, queueRow,
+                                     lblRouting, routeEditRow, routeListRow}
         root.RowCount = controls.Length + 1
         For i As Integer = 0 To controls.Length - 1
             root.RowStyles.Add(New RowStyle(SizeType.AutoSize))
@@ -215,7 +250,11 @@ Partial Class Form1
         If btnCancelPending IsNot Nothing Then btnCancelPending.Text = GetLocalizedString("CancelPendingButton")
         If btnManualResend IsNot Nothing Then btnManualResend.Text = GetLocalizedString("ManualResendButton")
         If btnClearQueue IsNot Nothing Then btnClearQueue.Text = GetLocalizedString("ClearQueueButton")
+        SetLabelText("lblRouting", "RoutingSectionTitle")
+        If btnRouteAdd IsNot Nothing Then btnRouteAdd.Text = GetLocalizedString("RoutingAddButton")
+        If btnRouteDelete IsNot Nothing Then btnRouteDelete.Text = GetLocalizedString("RoutingDeleteButton")
         RefreshQueueUI()
+        RefreshRoutingUI()
     End Sub
 
     Private Sub SetLabelText(controlName As String, resourceKey As String)
@@ -268,6 +307,7 @@ Partial Class Form1
 
     Friend Async Function SendImageNowAsync(imagePath As String) As Task
         Dim worldName As String = ResolveCurrentWorldName()
+        Dim instanceType As VrChatInstanceType = ResolveCurrentInstanceType()
         If String.IsNullOrEmpty(worldName) Then
             ' ワールド名が取れなくても写真を捨てない: キューへ入れて手動再送に委ねる
             For Each dest In CollectEnabledDestinations()
@@ -278,16 +318,88 @@ Partial Class Form1
             Return
         End If
 
-        For Each dest In CollectEnabledDestinations()
+        ' hub467: ワールド名・インスタンス種別で送信先を自動振り分け
+        ' (ルールの無い送信先は常に対象。URL はログに出さない)
+        Dim targets = WebhookRouter.SelectDestinations(
+            CollectEnabledDestinations(), routingStore.Snapshot(), worldName, instanceType)
+        If targets.Count = 0 Then
+            InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("NoRouteMatchedMessage") &
+                ": " & worldName & " [" & instanceType.ToString() & "]"))
+            Return
+        End If
+        InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("RoutedSendMessage").Replace("{0}", targets.Count.ToString()) &
+            ": " & worldName & " [" & instanceType.ToString() & "]"))
+        For Each dest In targets
             Dim context As New SendContext With {
                 .WebhookUrl = dest.WebhookUrl,
                 .ServerName = dest.ServerName,
                 .WorldName = worldName,
+                .InstanceTypeName = instanceType.ToString(),
                 .CaptureTime = File.GetCreationTime(imagePath)}
             context.ImagePaths.Add(imagePath)
             Await SendWithQueueAsync(context)
         Next
     End Function
+
+    ''' <summary>最新の VRChat ログから現在のインスタンス種別を得る (hub467)。</summary>
+    Friend Function ResolveCurrentInstanceType() As VrChatInstanceType
+        Try
+            Dim logPath As String = LatestVrChatLogPath()
+            If String.IsNullOrEmpty(logPath) OrElse Not File.Exists(logPath) Then
+                Return VrChatInstanceType.Unknown
+            End If
+            Using fs As New FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)
+                Using reader As New StreamReader(fs)
+                    Return VrChatLogParser.ExtractInstanceType(reader.ReadToEnd())
+                End Using
+            End Using
+        Catch
+            Return VrChatInstanceType.Unknown
+        End Try
+    End Function
+
+    ' ------------------------------------------------------------------
+    ' 振り分けルール UI (hub467)
+    ' ------------------------------------------------------------------
+    Private Sub RefreshRoutingUI()
+        If lstRoutingRules Is Nothing Then Return
+        lstRoutingRules.Items.Clear()
+        For Each rule In routingStore.Snapshot()
+            lstRoutingRules.Items.Add(rule.ToString())
+        Next
+        If cmbRouteDestination IsNot Nothing Then
+            Dim current As String = cmbRouteDestination.Text
+            cmbRouteDestination.Items.Clear()
+            For Each row As DataGridViewRow In DataGridView1.Rows
+                If Not row.IsNewRow Then
+                    Dim name As String = Convert.ToString(row.Cells("servername").Value)
+                    If Not String.IsNullOrWhiteSpace(name) Then cmbRouteDestination.Items.Add(name)
+                End If
+            Next
+            cmbRouteDestination.Text = current
+        End If
+    End Sub
+
+    Private Sub BtnRouteAdd_Click(sender As Object, e As EventArgs)
+        Dim destination As String = cmbRouteDestination.Text.Trim()
+        If String.IsNullOrEmpty(destination) Then Return
+        Dim instance As String = If(cmbRouteInstance.SelectedItem, "*").ToString()
+        Dim rule As New RoutingRule With {
+            .DestinationName = destination,
+            .WorldNamePattern = txtRouteWorld.Text.Trim(),
+            .InstanceType = If(instance = "*", String.Empty, instance)}
+        routingStore.Add(rule)
+        RefreshRoutingUI()
+    End Sub
+
+    Private Sub BtnRouteDelete_Click(sender As Object, e As EventArgs)
+        Dim snapshot = routingStore.Snapshot()
+        Dim index As Integer = lstRoutingRules.SelectedIndex
+        If index >= 0 AndAlso index < snapshot.Count Then
+            routingStore.Remove(snapshot(index))
+            RefreshRoutingUI()
+        End If
+    End Sub
 
     ''' <summary>
     ''' 送信し、失敗したら永続リトライキューへ入れる。

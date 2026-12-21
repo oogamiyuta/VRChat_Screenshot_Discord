@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -302,5 +302,20 @@
   </data>
   <data name="StartupTaskDisabledMessage" xml:space="preserve">
     <value>スタートアップ登録を解除しました</value>
+  </data>
+  <data name="RoutingSectionTitle" xml:space="preserve">
+    <value>送信先の自動振り分け (ワールド名・インスタンス種別)</value>
+  </data>
+  <data name="RoutingAddButton" xml:space="preserve">
+    <value>ルール追加</value>
+  </data>
+  <data name="RoutingDeleteButton" xml:space="preserve">
+    <value>ルール削除</value>
+  </data>
+  <data name="NoRouteMatchedMessage" xml:space="preserve">
+    <value>振り分けルールに一致する送信先がありません</value>
+  </data>
+  <data name="RoutedSendMessage" xml:space="preserve">
+    <value>振り分け: {0} 件の送信先へ送信します</value>
   </data>
 </root>
