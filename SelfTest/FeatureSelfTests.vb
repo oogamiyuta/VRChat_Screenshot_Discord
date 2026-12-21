@@ -29,6 +29,10 @@ Module FeatureSelfTests
             TestImagePreparer(tempRoot)
             TestReviewHardening(tempRoot)
             TestImagePreparerOversized(tempRoot)
+            TestSendTimeOnlyConversion(tempRoot)
+            TestWebhookRouter(tempRoot)
+            TestDelayedRoutingContext()
+            TestRoutingPendingQueue(tempRoot)
         Finally
             Try
                 Directory.Delete(tempRoot, True)
@@ -419,4 +423,219 @@ Module FeatureSelfTests
               "original unchanged")
     End Sub
 
+    ''' <summary>
+    ''' hub452: 変換は送信時だけの一時変換であり、元ファイル (内容・更新時刻) と
+    ''' フォルダ内のファイル一覧が変わらないことを検証する。
+    ''' </summary>
+    Private Sub TestSendTimeOnlyConversion(tempRoot As String)
+        Dim dir As String = Path.Combine(tempRoot, "sendtime")
+        Directory.CreateDirectory(dir)
+        Dim pngPath As String = Path.Combine(dir, "original.png")
+        Dim random As New Random(777)
+        Using bitmap As New Bitmap(800, 600)
+            For y As Integer = 0 To bitmap.Height - 1 Step 2
+                For x As Integer = 0 To bitmap.Width - 1 Step 2
+                    Dim c As Color = Color.FromArgb(random.Next(256), random.Next(256), random.Next(256))
+                    bitmap.SetPixel(x, y, c)
+                    If x + 1 < bitmap.Width Then bitmap.SetPixel(x + 1, y, c)
+                    If y + 1 < bitmap.Height Then bitmap.SetPixel(x, y + 1, c)
+                    If x + 1 < bitmap.Width AndAlso y + 1 < bitmap.Height Then bitmap.SetPixel(x + 1, y + 1, c)
+                Next
+            Next
+            bitmap.Save(pngPath, ImageFormat.Png)
+        End Using
+        Dim hashBefore As String = DiscordImagePreparer.ComputeContentHash(File.ReadAllBytes(pngPath))
+        Dim writeBefore As DateTime = File.GetLastWriteTimeUtc(pngPath)
+        Dim filesBefore = Directory.GetFiles(dir).OrderBy(Function(f) f).ToArray()
+
+        Dim prepared = DiscordImagePreparer.Prepare(pngPath, 100 * 1024, True)
+        Check("hub452 変換結果が上限以下",
+              prepared.WasConverted AndAlso prepared.Bytes.LongLength <= 100 * 1024,
+              "bytes=" & prepared.Bytes.LongLength)
+        Check("hub452 変換後も元ファイル不変が検証される",
+              prepared.OriginalUnchangedVerified, "verified flag")
+        Check("hub452 元ファイルの内容が変わらない",
+              DiscordImagePreparer.ComputeContentHash(File.ReadAllBytes(pngPath)) = hashBefore, "hash")
+        Check("hub452 元ファイルの更新時刻が変わらない",
+              File.GetLastWriteTimeUtc(pngPath) = writeBefore, "mtime")
+        Check("hub452 フォルダに一時ファイルが残らない",
+              Directory.GetFiles(dir).OrderBy(Function(f) f).SequenceEqual(filesBefore), "no temp files")
+
+        Dim under = DiscordImagePreparer.Prepare(pngPath, 100L * 1024 * 1024, True)
+        Check("hub452 未変換経路でも不変が検証される",
+              Not under.WasConverted AndAlso under.OriginalUnchangedVerified, "under limit")
+        Dim off = DiscordImagePreparer.Prepare(pngPath, 100 * 1024, False)
+        Check("hub452 圧縮OFF経路でも不変が検証される",
+              Not off.WasConverted AndAlso off.OriginalUnchangedVerified, "off")
+
+        ' 変更検知: 指紋取得後に書き換えたら False になる
+        Dim fpHash As String = DiscordImagePreparer.ComputeContentHash(File.ReadAllBytes(pngPath))
+        Dim fpLen As Long = New FileInfo(pngPath).Length
+        Dim fpTime As DateTime = File.GetLastWriteTimeUtc(pngPath)
+        File.AppendAllText(pngPath, "x")
+        Check("hub452 変更された元ファイルを検知できる",
+              Not DiscordImagePreparer.VerifyOriginalUnchanged(pngPath, fpHash, fpLen, fpTime), "detect change")
+    End Sub
+
+    ''' <summary>
+    ''' hub467: ワールド名・インスタンス種別での自動振り分け。
+    ''' ログ解析・パターン一致・送信先選択・ルール保存 (秘密情報を含まない)。
+    ''' </summary>
+    Private Sub TestWebhookRouter(tempRoot As String)
+        ' --- ログ解析 ---
+        Dim logText As String = String.Join(Environment.NewLine, {
+            "2026.12.21 10:00:00 Log        -  [Behaviour] Joining wrld_aaaaaaaa-1111-2222-3333-444444444444:12345~hidden(usr_xxxxxxxx)~region(jp)",
+            "2026.12.21 10:00:01 Log        -  [Behaviour] Entering Room: Sample World"})
+        Check("hub467 ログからワールド名を取る",
+              VrChatLogParser.ExtractWorldName(logText) = "Sample World", "world name")
+        Check("hub467 ログからFriends+を判定する",
+              VrChatLogParser.ExtractInstanceType(logText) = VrChatInstanceType.FriendsPlus, "friends+")
+        Check("hub467 タグ無しはPublic",
+              VrChatLogParser.ParseInstanceType("wrld_x:99999") = VrChatInstanceType.Public, "public")
+        Check("hub467 friendsタグはFriends",
+              VrChatLogParser.ParseInstanceType("wrld_x:1~friends(usr_a)") = VrChatInstanceType.Friends, "friends")
+        Check("hub467 privateのみはInvite",
+              VrChatLogParser.ParseInstanceType("wrld_x:1~private(usr_a)") = VrChatInstanceType.Invite, "invite")
+        Check("hub467 canRequestInvite付きはInvite+",
+              VrChatLogParser.ParseInstanceType("wrld_x:1~private(usr_a)~canRequestInvite") = VrChatInstanceType.InvitePlus, "invite+")
+        Check("hub467 group publicはGroupPublic",
+              VrChatLogParser.ParseInstanceType("wrld_x:1~group(grp_a)~groupAccessType(public)") = VrChatInstanceType.GroupPublic, "group public")
+        Check("hub467 空文字はUnknown",
+              VrChatLogParser.ParseInstanceType("") = VrChatInstanceType.Unknown, "unknown")
+
+        ' --- パターン一致 ---
+        Check("hub467 パターンは完全一致",
+              WebhookRouter.MatchesWorldPattern("Sample World", "Sample World"), "exact")
+        Check("hub467 パターンはワイルドカード一致",
+              WebhookRouter.MatchesWorldPattern("Sample*", "Sample World") AndAlso
+              WebhookRouter.MatchesWorldPattern("*World", "Sample World") AndAlso
+              Not WebhookRouter.MatchesWorldPattern("Other*", "Sample World"), "wildcard")
+        Check("hub467 パターンは大文字小文字不問・空は全一致",
+              WebhookRouter.MatchesWorldPattern("sample world", "Sample World") AndAlso
+              WebhookRouter.MatchesWorldPattern("", "Anything"), "case/empty")
+
+        ' --- 送信先選択 ---
+        Dim dests As New List(Of SendDestination) From {
+            New SendDestination With {.ServerName = "all", .WebhookUrl = SampleWebhook},
+            New SendDestination With {.ServerName = "friends-only", .WebhookUrl = SampleWebhook},
+            New SendDestination With {.ServerName = "sample-world", .WebhookUrl = SampleWebhook}}
+        Dim rules As New List(Of RoutingRule) From {
+            New RoutingRule With {.DestinationName = "friends-only", .InstanceType = "FriendsPlus"},
+            New RoutingRule With {.DestinationName = "sample-world", .WorldNamePattern = "Sample*"}}
+        Dim selPublic = WebhookRouter.SelectDestinations(dests, rules, "Sample World", VrChatInstanceType.Public)
+        Check("hub467 Publicでは常時先+ワールド一致先のみ",
+              selPublic.Count = 2 AndAlso selPublic.Any(Function(d) d.ServerName = "all") AndAlso
+              selPublic.Any(Function(d) d.ServerName = "sample-world"), "count=" & selPublic.Count)
+        Dim selFriends = WebhookRouter.SelectDestinations(dests, rules, "Other World", VrChatInstanceType.FriendsPlus)
+        Check("hub467 Friends+では常時先+種別一致先のみ",
+              selFriends.Count = 2 AndAlso selFriends.Any(Function(d) d.ServerName = "friends-only") AndAlso
+              Not selFriends.Any(Function(d) d.ServerName = "sample-world"), "count=" & selFriends.Count)
+        Dim selNone = WebhookRouter.SelectDestinations(dests, rules, "Other World", VrChatInstanceType.Invite)
+        Check("hub467 ルール不一致先は除外され常時先は残る",
+              selNone.Count = 1 AndAlso selNone(0).ServerName = "all", "count=" & selNone.Count)
+
+        ' --- ルール保存: 往復・秘密情報を含まない・破損退避 ---
+        Dim storePath As String = Path.Combine(tempRoot, "RoutingRules.json")
+        Dim store As New RoutingRuleStore(storePath)
+        store.Add(New RoutingRule With {.DestinationName = "friends-only", .InstanceType = "FriendsPlus"})
+        Dim fileText As String = File.ReadAllText(storePath)
+        Check("hub467 ルールファイルにURLが含まれない",
+              Not fileText.Contains("discord.com") AndAlso Not fileText.Contains("SECRET"), "no secrets")
+        Dim reloaded As New RoutingRuleStore(storePath)
+        reloaded.Load()
+        Check("hub467 ルールを読み戻せる",
+              reloaded.Snapshot().Count = 1 AndAlso reloaded.Snapshot()(0).DestinationName = "friends-only", "reload")
+        File.WriteAllText(storePath, "{ broken ]")
+        Dim brokenStore As New RoutingRuleStore(storePath)
+        brokenStore.Load()
+        Check("hub467 破損ルールは退避して空になる",
+              brokenStore.Snapshot().Count = 0 AndAlso
+              Directory.GetFiles(tempRoot, "RoutingRules.json.corrupt-*").Length = 1, "corrupt backup")
+    End Sub
+    ''' <summary>
+    ''' Codexレビュー指摘1: 遅延送信は撮影時点のルーティング文脈
+    ''' (ワールド名・ロケーション・インスタンス種別) を予約時に保持し、
+    ''' 期限到来時にその文脈がそのまま取り出せること。
+    ''' </summary>
+    Private Sub TestDelayedRoutingContext()
+        Dim scheduler As New DelayedSendScheduler()
+        Dim now As DateTime = DateTime.UtcNow
+        Dim ctx = VrChatLogParser.ParseRoutingContext(String.Join(Environment.NewLine, {
+            "2026.12.21 10:00:00 Log        -  [Behaviour] Joining wrld_aaaaaaaa:12345~friends(usr_x)~region(jp)",
+            "2026.12.21 10:00:01 Log        -  [Behaviour] Entering Room: Capture World"}))
+        Check("文脈パースでワールド/種別/ロケーションが揃う",
+              ctx.WorldName = "Capture World" AndAlso ctx.InstanceType = VrChatInstanceType.Friends AndAlso
+              ctx.LocationString.Contains("~friends("), "parsed context")
+        Dim pending = scheduler.Schedule("C:\pics\ctx.png", 5, now,
+                                         ctx.WorldName, ctx.LocationString, ctx.InstanceType)
+        Check("遅延予約が撮影時点の文脈を保持する",
+              pending.WorldName = "Capture World" AndAlso pending.InstanceType = VrChatInstanceType.Friends AndAlso
+              pending.LocationString = ctx.LocationString, "context stored")
+        Dim dup = scheduler.Schedule("C:\pics\ctx.png", 5, now, "Other World", "", VrChatInstanceType.Public)
+        Check("二重予約では先の文脈が保持される",
+              dup.Id = pending.Id AndAlso dup.WorldName = "Capture World", "first context wins")
+        Dim due = scheduler.TakeDue(now.AddSeconds(10))
+        Check("期限到来時も文脈がそのまま取り出せる",
+              due.Count = 1 AndAlso due(0).WorldName = "Capture World" AndAlso
+              due(0).InstanceType = VrChatInstanceType.Friends, "context at due")
+        Dim plain = scheduler.Schedule("C:\pics\plain.png", 5, now)
+        Check("文脈なし予約は空/Unknownになる",
+              plain.WorldName = "" AndAlso plain.InstanceType = VrChatInstanceType.Unknown, "empty context")
+    End Sub
+
+    ''' <summary>
+    ''' Codexレビュー指摘2: ワールド名未解決の写真は全送信先へキュー投入せず
+    ''' 「ルーティング保留」として1件だけ保持すること。再送時の送信先決定は
+    ''' ワールド名が解決できた場合のみルール評価で行い、未解決なら送信先を
+    ''' 決めない (False) こと。保留項目は自動再送対象外であること。
+    ''' </summary>
+    Private Sub TestRoutingPendingQueue(tempRoot As String)
+        Dim now As DateTime = DateTime.UtcNow
+        Dim imagePath As String = Path.Combine(tempRoot, "pending.png")
+        File.WriteAllBytes(imagePath, New Byte() {9, 9, 9})
+        Dim queuePath As String = Path.Combine(tempRoot, "PendingQueue.json")
+        Dim queue As New PersistentRetryQueue(queuePath)
+        Dim needsConfirm = SendResult.FromHttpStatus(HttpStatusCode.InternalServerError)
+        Dim item = queue.EnqueueRoutingPending(imagePath, needsConfirm,
+                                               "wrld_x:1~hidden(usr_a)", "FriendsPlus", now)
+        Check("保留は送信先なしで1件だけ入る",
+              queue.Count = 1 AndAlso item.RoutingPending AndAlso item.ServerName = "" AndAlso
+              item.WebhookUrl = "", "single pending item")
+        Check("保留は要確認で自動再送されない",
+              item.Kind = SendFailureKind.NeedsConfirmation AndAlso Not item.IsAutoRetryable AndAlso
+              queue.DueItems(now.AddHours(2)).Count = 0, "not auto retryable")
+        Check("保留ファイルにWebhook平文が残らない",
+              Not File.ReadAllText(queuePath).Contains("SECRET"), "no webhook stored")
+        Dim dup = queue.EnqueueRoutingPending(imagePath, needsConfirm, "", "", now)
+        Check("同じ写真の保留は二重に入らない",
+              queue.Count = 1 AndAlso dup.Id = item.Id, "dedup")
+        Check("保留の文脈 (ロケーション/種別) が保持される",
+              item.LocationString.Contains("~hidden(") AndAlso item.InstanceTypeName = "FriendsPlus",
+              "context stored")
+        Dim reloaded As New PersistentRetryQueue(queuePath)
+        reloaded.Load()
+        Check("保留が再起動後も残る",
+              reloaded.Count = 1 AndAlso reloaded.Snapshot()(0).RoutingPending, "persisted")
+
+        ' 再送時の送信先決定: 未解決なら決めない、解決できればルール評価する
+        Dim dests As New List(Of SendDestination) From {
+            New SendDestination With {.ServerName = "all", .WebhookUrl = SampleWebhook},
+            New SendDestination With {.ServerName = "friends-only", .WebhookUrl = SampleWebhook}}
+        Dim rules As New List(Of RoutingRule) From {
+            New RoutingRule With {.DestinationName = "friends-only", .InstanceType = "FriendsPlus"}}
+        Dim selected As List(Of SendDestination) = Nothing
+        Dim resolvedOk = WebhookRouter.TrySelectRoutingPendingDestinations(
+            dests, rules, "", VrChatInstanceType.Unknown, selected)
+        Check("未解決なら送信先を決めない (全送信先へ送らない)",
+              Not resolvedOk AndAlso selected.Count = 0, "unresolved keeps pending")
+        resolvedOk = WebhookRouter.TrySelectRoutingPendingDestinations(
+            dests, rules, "Capture World", VrChatInstanceType.Public, selected)
+        Check("解決時はルール評価で送信先を絞る (Publicでは種別先を除く)",
+              resolvedOk AndAlso selected.Count = 1 AndAlso selected(0).ServerName = "all",
+              "resolved filtered")
+        resolvedOk = WebhookRouter.TrySelectRoutingPendingDestinations(
+            dests, rules, "Capture World", VrChatInstanceType.FriendsPlus, selected)
+        Check("解決時は種別一致先も選ばれる",
+              resolvedOk AndAlso selected.Count = 2, "resolved includes matched")
+    End Sub
 End Module

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -302,5 +302,20 @@
   </data>
   <data name="StartupTaskDisabledMessage" xml:space="preserve">
     <value>Removed from Windows startup</value>
+  </data>
+  <data name="RoutingSectionTitle" xml:space="preserve">
+    <value>Auto-routing by world and instance type</value>
+  </data>
+  <data name="RoutingAddButton" xml:space="preserve">
+    <value>Add rule</value>
+  </data>
+  <data name="RoutingDeleteButton" xml:space="preserve">
+    <value>Delete rule</value>
+  </data>
+  <data name="NoRouteMatchedMessage" xml:space="preserve">
+    <value>No destination matched the routing rules</value>
+  </data>
+  <data name="RoutedSendMessage" xml:space="preserve">
+    <value>Routing: sending to {0} destination(s)</value>
   </data>
 </root>

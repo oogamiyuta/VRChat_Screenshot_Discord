@@ -1,4 +1,4 @@
-# VSD (VRChat_Screenshot_Discord)
+﻿# VSD (VRChat_Screenshot_Discord)
 
 [![Latest Release](https://img.shields.io/github/v/release/oogamiyuta/VRChat_Screenshot_Discord?label=release)](https://github.com/oogamiyuta/VRChat_Screenshot_Discord/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
@@ -28,6 +28,8 @@ VRChatで撮ったスクリーンショットを、ワールド名と一緒にDi
 - 撮影直後の書き込み中ファイルを送らないよう、書き込み完了を待ってから送信
 - 送信先Webhookを複数登録でき、行ごとにON/OFF切り替え可能
 - 10MBを超える画像はJPEG変換・リサイズでDiscordの添付上限に合わせて自動調整 (圧縮オプションON時)
+- 変換は送信時だけの一時変換で、元のスクリーンショットファイルは変更されません (変換前後で元ファイルが不変か自動検証し、変わっていた場合は送信しません)
+- 送信先Webhookごとに、ワールド名パターンとインスタンス種別 (Public/Friends+/Friends/Invite+/Invite/Group) で自動振り分けできます (送信コントロールタブ。ルールの無い送信先は常に送信)
 - 送信に失敗した写真は永続リトライキューへ保存され、未投稿が確実な失敗 (429/接続失敗等) は自動再送、投稿済みの可能性がある失敗 (5xx/タイムアウト等) は二重投稿を避けて手動再送
 - Webhook URLはWindows DPAPIで暗号化して保存し、画面ではマスク表示 (旧形式の平文設定は自動移行)
 - 投稿先プロファイルの保存・切り替えと、キャンセル猶予付き遅延送信 (送信設定タブ)

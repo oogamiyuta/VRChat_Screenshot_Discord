@@ -13,6 +13,15 @@ Public Class PendingSend
     Public Property ImagePath As String = String.Empty
     Public Property ScheduledUtc As DateTime
     Public Property DueUtc As DateTime
+    ''' <summary>
+    ''' 撮影時点 (予約時点) のルーティング文脈 (Codexレビュー指摘対応)。
+    ''' 遅延後に「現在の」ワールド/インスタンスで振り分けると、撮影時と別の
+    ''' インスタンスのルールが適用されうるため、予約時に保持し送信時は
+    ''' この文脈で送信先を選ぶ。
+    ''' </summary>
+    Public Property WorldName As String = String.Empty
+    Public Property LocationString As String = String.Empty
+    Public Property InstanceType As VrChatInstanceType = VrChatInstanceType.Unknown
 
     Public Function RemainingSeconds(nowUtc As DateTime) As Integer
         Return Math.Max(0, CInt(Math.Ceiling((DueUtc - nowUtc).TotalSeconds)))
@@ -40,7 +49,10 @@ Public Class DelayedSendScheduler
 
     ''' <summary>遅延送信を予約する。同じ画像が予約済みなら既存を返す。</summary>
     Public Function Schedule(imagePath As String, delaySeconds As Integer,
-                             Optional nowUtc As DateTime? = Nothing) As PendingSend
+                             Optional nowUtc As DateTime? = Nothing,
+                             Optional worldName As String = "",
+                             Optional locationString As String = "",
+                             Optional instanceType As VrChatInstanceType = VrChatInstanceType.Unknown) As PendingSend
         Dim now As DateTime = If(nowUtc, DateTime.UtcNow)
         SyncLock syncRoot
             Dim existing = pending.FirstOrDefault(
@@ -50,7 +62,10 @@ Public Class DelayedSendScheduler
             Dim item As New PendingSend With {
                 .ImagePath = imagePath,
                 .ScheduledUtc = now,
-                .DueUtc = now.AddSeconds(Math.Max(0, delaySeconds))}
+                .DueUtc = now.AddSeconds(Math.Max(0, delaySeconds)),
+                .WorldName = If(worldName, String.Empty),
+                .LocationString = If(locationString, String.Empty),
+                .InstanceType = instanceType}
             pending.Add(item)
             Return item
         End SyncLock

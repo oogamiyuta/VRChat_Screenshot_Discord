@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -302,5 +302,20 @@
   </data>
   <data name="StartupTaskDisabledMessage" xml:space="preserve">
     <value>Windows 시작 프로그램에서 제거했습니다</value>
+  </data>
+  <data name="RoutingSectionTitle" xml:space="preserve">
+    <value>월드 및 인스턴스 유형별 자동 분배</value>
+  </data>
+  <data name="RoutingAddButton" xml:space="preserve">
+    <value>규칙 추가</value>
+  </data>
+  <data name="RoutingDeleteButton" xml:space="preserve">
+    <value>규칙 삭제</value>
+  </data>
+  <data name="NoRouteMatchedMessage" xml:space="preserve">
+    <value>분배 규칙과 일치하는 전송 대상이 없습니다</value>
+  </data>
+  <data name="RoutedSendMessage" xml:space="preserve">
+    <value>분배: {0}개의 전송 대상으로 보냅니다</value>
   </data>
 </root>

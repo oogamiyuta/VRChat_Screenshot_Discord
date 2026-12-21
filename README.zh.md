@@ -1,4 +1,4 @@
-# VSD (VRChat_Screenshot_Discord)
+﻿# VSD (VRChat_Screenshot_Discord)
 
 [![Latest Release](https://img.shields.io/github/v/release/oogamiyuta/VRChat_Screenshot_Discord?label=release)](https://github.com/oogamiyuta/VRChat_Screenshot_Discord/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
@@ -27,6 +27,8 @@
 - 等待文件写入完成后再发送，不会发送拍摄后仍在写入中的文件
 - 可注册多个发送目标 Webhook，并逐行开关 ON/OFF
 - 超过 10MB 的图片会自动转换为 JPEG 并缩放以符合 Discord 附件上限（开启压缩选项时）
+- 转换仅在发送时临时进行，原始截图文件不会被修改（发送前后会自动验证原文件未发生变化，如有变化则不发送）
+- 每个发送目标可按世界名称模式和实例类型（Public/Friends+/Friends/Invite+/Invite/Group）自动分发（发送设置选项卡；没有规则的目标始终发送）
 - 发送失败的照片会保存在持久重试队列中：确定未发布的失败（429/连接失败等）自动重发，可能已发布的失败（5xx/超时等）为避免重复而手动重发
 - Webhook URL 使用 Windows DPAPI 加密保存，界面上以掩码显示（旧版明文设置会自动迁移）
 - 发送目标配置文件的保存与切换，以及带取消宽限的延迟发送（发送设置选项卡）

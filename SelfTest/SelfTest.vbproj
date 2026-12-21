@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <!-- DiscordHttpClientFactory の障害注入セルフテスト(モックWebhookのみ、本物へ送信しない) -->
   <PropertyGroup>
@@ -23,6 +23,7 @@
     <Compile Include="..\VRChat_Screenshot_Discord\PersistentRetryQueue.vb" Link="PersistentRetryQueue.vb" />
     <Compile Include="..\VRChat_Screenshot_Discord\DiscordImagePreparer.vb" Link="DiscordImagePreparer.vb" />
     <Compile Include="..\VRChat_Screenshot_Discord\DelayedSendScheduler.vb" Link="DelayedSendScheduler.vb" />
+    <Compile Include="..\VRChat_Screenshot_Discord\WebhookRouter.vb" Link="WebhookRouter.vb" />
     <Compile Include="..\VRChat_Screenshot_Discord\FileReadyWaiter.vb" Link="FileReadyWaiter.vb" />
   </ItemGroup>
 

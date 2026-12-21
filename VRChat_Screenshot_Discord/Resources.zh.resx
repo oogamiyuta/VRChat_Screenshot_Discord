@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -302,5 +302,20 @@
   </data>
   <data name="StartupTaskDisabledMessage" xml:space="preserve">
     <value>已取消随 Windows 启动</value>
+  </data>
+  <data name="RoutingSectionTitle" xml:space="preserve">
+    <value>按世界和实例类型自动分发</value>
+  </data>
+  <data name="RoutingAddButton" xml:space="preserve">
+    <value>添加规则</value>
+  </data>
+  <data name="RoutingDeleteButton" xml:space="preserve">
+    <value>删除规则</value>
+  </data>
+  <data name="NoRouteMatchedMessage" xml:space="preserve">
+    <value>没有与分发规则匹配的发送目标</value>
+  </data>
+  <data name="RoutedSendMessage" xml:space="preserve">
+    <value>分发: 将发送到 {0} 个目标</value>
   </data>
 </root>

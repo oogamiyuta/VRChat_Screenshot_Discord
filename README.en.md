@@ -1,4 +1,4 @@
-# VSD (VRChat_Screenshot_Discord)
+﻿# VSD (VRChat_Screenshot_Discord)
 
 [![Latest Release](https://img.shields.io/github/v/release/oogamiyuta/VRChat_Screenshot_Discord?label=release)](https://github.com/oogamiyuta/VRChat_Screenshot_Discord/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
@@ -27,6 +27,8 @@ The paid Pro version (burst shots in one post, date-based forum threads, monthly
 - Waits for the file write to finish before sending, so partially written screenshots are never posted
 - Register multiple destination webhooks and toggle each row on or off
 - Images over 10MB are automatically JPEG-converted and resized to fit Discord's attachment limit (when compression is on)
+- Conversion happens only in memory at send time; the original screenshot file is never modified (the app verifies the original is unchanged and aborts the send if it changed)
+- Each webhook destination can be auto-routed by world-name pattern and instance type (Public/Friends+/Friends/Invite+/Invite/Group) on the Send Control tab; destinations without rules always receive
 - Failed sends are kept in a persistent retry queue: failures that certainly did not post (429, connection errors) retry automatically, while possibly-posted failures (5xx, timeouts) wait for manual resend to avoid duplicates
 - Webhook URLs are stored encrypted with Windows DPAPI and masked on screen (legacy plaintext settings migrate automatically)
 - Destination profiles and delayed sending with a cancel grace period (Send Settings tab)
