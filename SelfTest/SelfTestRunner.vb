@@ -26,6 +26,9 @@ Module SelfTestRunner
         Dim feature = FeatureSelfTests.Run()
         passed += feature.Passed
         failed += feature.Failed
+        Dim hub = HubSelfTests.Run()
+        passed += hub.Passed
+        failed += hub.Failed
         Await CaseServerErrorNoRetry()
         Await CaseRequestTimeoutRetry()
         Await CaseRateLimitHonorsRetryAfter()
