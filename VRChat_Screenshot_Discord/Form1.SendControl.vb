@@ -278,7 +278,13 @@ Partial Class Form1
             Return
         End If
 
-        For Each dest In CollectEnabledDestinations()
+        Dim routedDestinations = CollectRoutedDestinations(worldName)
+        If routedDestinations.Count = 0 Then
+            ' 振り分けルールで「送信しない」に一致した場合は送らずに記録だけ残す
+            InvokeIfRequired(Sub() ListBox1.Items.Add("振り分けルールにより送信しませんでした: " & worldName))
+            Return
+        End If
+        For Each dest In routedDestinations
             Dim context As New SendContext With {
                 .WebhookUrl = dest.WebhookUrl,
                 .ServerName = dest.ServerName,
