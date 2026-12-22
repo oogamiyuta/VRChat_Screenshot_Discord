@@ -29,6 +29,9 @@ Partial Class Form1
     Private btnProfileSave As Button
     Private btnProfileDelete As Button
     Private numDelaySeconds As NumericUpDown
+    Private chkConfirmBeforeSend As CheckBox
+    ''' <summary>送信前プレビュー/一時保留の管理 (hub483)。土台ロジックは SendPreviewQueue。</summary>
+    Private ReadOnly sendPreviewQueue As New SendPreviewQueue()
     Private lstPendingSends As ListBox
     Private btnCancelPending As Button
     Private lstRetryQueue As ListBox
@@ -58,6 +61,27 @@ Partial Class Form1
         End Set
     End Property
 
+    ''' <summary>送信前にプレビューで確認するか (hub483)。設定へ保存される。</summary>
+    <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
+    Friend Property ConfirmBeforeSend As Boolean
+        Get
+            If chkConfirmBeforeSend Is Nothing Then Return False
+            Return chkConfirmBeforeSend.Checked
+        End Get
+        Set(value As Boolean)
+            If chkConfirmBeforeSend IsNot Nothing Then
+                chkConfirmBeforeSend.Checked = value
+            End If
+        End Set
+    End Property
+
+    ''' <summary>チェック状態を SendPreviewQueue の確認モードへ反映する (hub483)。</summary>
+    Private Sub ApplyConfirmationMode()
+        sendPreviewQueue.Mode = If(ConfirmBeforeSend,
+                                   SendConfirmationMode.ConfirmBeforeSend,
+                                   SendConfirmationMode.AutoSend)
+    End Sub
+
     ' ------------------------------------------------------------------
     ' 初期化 (Form1_Load から呼ぶ)
     ' ------------------------------------------------------------------
@@ -82,6 +106,19 @@ Partial Class Form1
         End If
         AddHandler numDelaySeconds.ValueChanged,
             Sub() SaveSettings("DelaySeconds", DelaySeconds.ToString())
+
+        ' 送信前プレビュー (hub483): 設定で「従来通り自動送信 / 確認してから送信」を選ぶ
+        Dim confirmSetting As String = config.AppSettings.Settings("ConfirmBeforeSend")?.Value
+        Dim confirmValue As Boolean = False
+        If Boolean.TryParse(confirmSetting, confirmValue) AndAlso chkConfirmBeforeSend IsNot Nothing Then
+            chkConfirmBeforeSend.Checked = confirmValue
+        End If
+        ApplyConfirmationMode()
+        AddHandler chkConfirmBeforeSend.CheckedChanged,
+            Sub()
+                ApplyConfirmationMode()
+                SaveSettings("ConfirmBeforeSend", chkConfirmBeforeSend.Checked.ToString())
+            End Sub
 
         ' Webhook URL のマスク表示 (decision25)
         AddHandler DataGridView1.CellFormatting, AddressOf GridCellFormatting_MaskWebhook
@@ -147,6 +184,13 @@ Partial Class Form1
             .Size = New Size(80, 23), .Margin = New Padding(0, 3, 0, 3)}
         Dim delayRow = MakeRow(lblDelay, numDelaySeconds)
 
+        ' --- 送信前プレビュー (hub483) ---
+        Dim lblPreview As New Label() With {
+            .Name = "lblSendPreview", .AutoSize = True, .Margin = New Padding(0, 9, 6, 3)}
+        chkConfirmBeforeSend = New CheckBox() With {
+            .Name = "chkConfirmBeforeSend", .AutoSize = True, .Margin = New Padding(0, 3, 6, 3)}
+        Dim previewRow = MakeRow(lblPreview, chkConfirmBeforeSend)
+
         Dim lblPending As New Label() With {
             .Name = "lblPendingTitle", .AutoSize = True, .Margin = New Padding(0, 9, 0, 3)}
         lstPendingSends = New ListBox() With {
@@ -195,7 +239,7 @@ Partial Class Form1
         Dim routeListRow = MakeListRow(lstRoutingRules, btnRouteDelete)
 
         Dim controls As Control() = {lblProfile, profileSelectRow, lblProfileName, profileSaveRow,
-                                     delayRow, lblPending, pendingRow,
+                                     delayRow, previewRow, lblPending, pendingRow,
                                      lblQueueTitle, lblQueueCount, queueRow,
                                      lblRouting, routeEditRow, routeListRow}
         root.RowCount = controls.Length
@@ -251,6 +295,8 @@ Partial Class Form1
         SetLabelText("lblProfile", "ProfileLabel")
         SetLabelText("lblProfileName", "ProfileNameLabel")
         SetLabelText("lblDelaySeconds", "DelaySecondsLabel")
+        SetLabelText("lblSendPreview", "SendPreviewLabel")
+        If chkConfirmBeforeSend IsNot Nothing Then chkConfirmBeforeSend.Text = GetLocalizedString("ConfirmBeforeSendCheckBox")
         SetLabelText("lblPendingTitle", "PendingSendTitle")
         SetLabelText("lblQueueTitle", "RetryQueueTitle")
         If btnProfileApply IsNot Nothing Then btnProfileApply.Text = GetLocalizedString("ProfileApplyButton")

@@ -249,6 +249,12 @@
   <data name="DelaySecondsLabel" xml:space="preserve">
     <value>遅延送信の猶予(秒、0で即時)</value>
   </data>
+  <data name="SendPreviewLabel" xml:space="preserve">
+    <value>送信前プレビュー</value>
+  </data>
+  <data name="ConfirmBeforeSendCheckBox" xml:space="preserve">
+    <value>送信前に画像とワールド名を確認する</value>
+  </data>
   <data name="PendingSendTitle" xml:space="preserve">
     <value>送信待ち(猶予中)</value>
   </data>

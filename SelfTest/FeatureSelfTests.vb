@@ -33,6 +33,7 @@ Module FeatureSelfTests
             TestWebhookRouter(tempRoot)
             TestDelayedRoutingContext()
             TestRoutingPendingQueue(tempRoot)
+            TestSendPreviewQueue()
         Finally
             Try
                 Directory.Delete(tempRoot, True)
@@ -637,5 +638,44 @@ Module FeatureSelfTests
             dests, rules, "Capture World", VrChatInstanceType.FriendsPlus, selected)
         Check("解決時は種別一致先も選ばれる",
               resolvedOk AndAlso selected.Count = 2, "resolved includes matched")
+    End Sub
+
+    ''' <summary>送信前プレビュー/一時保留 (hub483)。実送信はしない。</summary>
+    Private Sub TestSendPreviewQueue()
+        Dim queue As New SendPreviewQueue()
+        Check("既定は自動送信モード", Not queue.RequiresConfirmation, "default AutoSend")
+        Dim a = queue.Add("C:\dummy\VRChat_2026-12-22_1.png", "World A")
+        Dim b = queue.Add("C:\dummy\VRChat_2026-12-22_2.png", "World B")
+        Dim c = queue.Add("C:\dummy\VRChat_2026-12-22_3.png", "")
+        Check("プレビュー追加3件", queue.Count = 3, "count=3")
+        Check("自動送信モードでは確認待ちも送信可", queue.GetSendableItems().Count = 3, "sendable=3")
+        Check("表示テキストにワールド名とファイル名",
+              a.DisplayText.Contains("World A") AndAlso a.DisplayText.Contains("VRChat_2026-12-22_1.png"),
+              "display text")
+        Check("ワールド名不明の表示", c.DisplayText.Contains("ワールド名不明"), "unknown world label")
+
+        Check("一時保留できる", queue.Hold(b.Id), "hold")
+        Check("保留は送信対象外", queue.GetSendableItems().Count = 2 AndAlso
+              queue.CountByStatus(SendPreviewItemStatus.Held) = 1, "held excluded")
+        Check("保留を解除できる", queue.Release(b.Id) AndAlso
+              queue.GetSendableItems().Count = 3, "released")
+
+        Check("除外できる", queue.Exclude(c.Id), "exclude")
+        Check("除外は送信対象外", queue.GetSendableItems().Count = 2, "excluded not sendable")
+        Check("除外済みは承認できない", Not queue.Approve(c.Id), "excluded cannot approve")
+
+        queue.Mode = SendConfirmationMode.ConfirmBeforeSend
+        Check("確認モードでは承認済みのみ送信可",
+              queue.RequiresConfirmation AndAlso queue.GetSendableItems().Count = 0, "confirm mode sendable=0")
+        Check("承認できる", queue.Approve(a.Id), "approve")
+        Check("承認済みだけ送信対象", queue.GetSendableItems().Count = 1 AndAlso
+              queue.GetSendableItems()(0).Id = a.Id, "only approved")
+        Check("確認モードでも保留は送信対象外",
+              queue.Hold(b.Id) AndAlso queue.GetSendableItems().Count = 1, "held not sendable in confirm mode")
+
+        queue.RemoveRange(queue.GetSendableItems())
+        Check("送信済みを取り除ける", queue.Count = 2 AndAlso queue.Find(a.Id) Is Nothing, "removed sent")
+        queue.Clear()
+        Check("全消去できる", queue.Count = 0, "cleared")
     End Sub
 End Module
