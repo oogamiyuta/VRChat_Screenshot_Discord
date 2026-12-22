@@ -255,6 +255,24 @@
   <data name="ConfirmBeforeSendCheckBox" xml:space="preserve">
     <value>送信前に画像とワールド名を確認する</value>
   </data>
+  <data name="SendPreviewListTitle" xml:space="preserve">
+    <value>送信前プレビュー一覧</value>
+  </data>
+  <data name="SendPreviewSendButton" xml:space="preserve">
+    <value>送信する</value>
+  </data>
+  <data name="SendPreviewHoldButton" xml:space="preserve">
+    <value>一時保留</value>
+  </data>
+  <data name="SendPreviewExcludeButton" xml:space="preserve">
+    <value>除外</value>
+  </data>
+  <data name="SendPreviewReleaseButton" xml:space="preserve">
+    <value>保留を解除</value>
+  </data>
+  <data name="SendPreviewQueuedMessage" xml:space="preserve">
+    <value>確認待ち(送信前プレビュー):</value>
+  </data>
   <data name="PendingSendTitle" xml:space="preserve">
     <value>送信待ち(猶予中)</value>
   </data>

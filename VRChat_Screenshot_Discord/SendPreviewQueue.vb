@@ -31,6 +31,10 @@ Public Class SendPreviewItem
     Public Property Id As String = Guid.NewGuid().ToString("N")
     Public Property ImagePath As String = String.Empty
     Public Property WorldName As String = String.Empty
+    ''' <summary>撮影時点のロケーション文字列 (wrld_...:...) (hub483)。</summary>
+    Public Property LocationString As String = String.Empty
+    ''' <summary>撮影時点のインスタンス種別名 (VrChatInstanceType の名前) (hub483)。</summary>
+    Public Property InstanceTypeName As String = String.Empty
     Public Property CapturedAt As DateTime = DateTime.Now
     Public Property Status As SendPreviewItemStatus = SendPreviewItemStatus.Pending
 
@@ -93,11 +97,15 @@ Public Class SendPreviewQueue
 
     ''' <summary>プレビュー対象を1件追加する。</summary>
     Public Function Add(imagePath As String, worldName As String,
-                        Optional capturedAt As DateTime? = Nothing) As SendPreviewItem
+                        Optional capturedAt As DateTime? = Nothing,
+                        Optional locationString As String = "",
+                        Optional instanceTypeName As String = "") As SendPreviewItem
         Try
             Dim item As New SendPreviewItem With {
                 .ImagePath = If(imagePath, String.Empty),
                 .WorldName = If(worldName, String.Empty),
+                .LocationString = If(locationString, String.Empty),
+                .InstanceTypeName = If(instanceTypeName, String.Empty),
                 .CapturedAt = If(capturedAt.HasValue, capturedAt.Value, DateTime.Now),
                 .Status = SendPreviewItemStatus.Pending}
             SyncLock _sync

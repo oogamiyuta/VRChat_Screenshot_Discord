@@ -255,6 +255,24 @@
   <data name="ConfirmBeforeSendCheckBox" xml:space="preserve">
     <value>发送前确认图片和世界名称</value>
   </data>
+  <data name="SendPreviewListTitle" xml:space="preserve">
+    <value>发送前预览列表</value>
+  </data>
+  <data name="SendPreviewSendButton" xml:space="preserve">
+    <value>发送</value>
+  </data>
+  <data name="SendPreviewHoldButton" xml:space="preserve">
+    <value>暂时保留</value>
+  </data>
+  <data name="SendPreviewExcludeButton" xml:space="preserve">
+    <value>排除</value>
+  </data>
+  <data name="SendPreviewReleaseButton" xml:space="preserve">
+    <value>解除保留</value>
+  </data>
+  <data name="SendPreviewQueuedMessage" xml:space="preserve">
+    <value>等待确认(发送前预览):</value>
+  </data>
   <data name="PendingSendTitle" xml:space="preserve">
     <value>等待发送(宽限中)</value>
   </data>

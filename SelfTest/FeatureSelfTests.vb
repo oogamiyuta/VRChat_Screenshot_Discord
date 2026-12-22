@@ -673,6 +673,18 @@ Module FeatureSelfTests
         Check("確認モードでも保留は送信対象外",
               queue.Hold(b.Id) AndAlso queue.GetSendableItems().Count = 1, "held not sendable in confirm mode")
 
+        ' RoutingContext 保持フィールド (hub483): 撮影時点の文脈が項目に残ること
+        Dim d = queue.Add("C:\dummy\VRChat_2026-12-22_4.png", "World D", Nothing,
+                          "wrld_1234:5678~friends(usr_9999)", "Friends")
+        Check("ロケーション文字列を保持する", d.LocationString = "wrld_1234:5678~friends(usr_9999)", "location kept")
+        Check("インスタンス種別名を保持する", d.InstanceTypeName = "Friends", "instance type kept")
+        Check("確認モードでは Pending は送信対象外", Not queue.GetSendableItems().Contains(d),
+              "pending not sendable in confirm mode")
+        Check("Approve した項目が送信対象に加わる", queue.Approve(d.Id) AndAlso
+              queue.GetSendableItems().Contains(d) AndAlso queue.GetSendableItems().Count = 2,
+              "approved becomes sendable")
+        queue.RemoveRange(New List(Of SendPreviewItem) From {d})
+
         queue.RemoveRange(queue.GetSendableItems())
         Check("送信済みを取り除ける", queue.Count = 2 AndAlso queue.Find(a.Id) Is Nothing, "removed sent")
         queue.Clear()

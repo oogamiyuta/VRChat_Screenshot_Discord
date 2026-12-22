@@ -32,6 +32,12 @@ Partial Class Form1
     Private chkConfirmBeforeSend As CheckBox
     ''' <summary>送信前プレビュー/一時保留の管理 (hub483)。土台ロジックは SendPreviewQueue。</summary>
     Private ReadOnly sendPreviewQueue As New SendPreviewQueue()
+    Private lstSendPreview As ListBox
+    Private picSendPreview As PictureBox
+    Private btnPreviewSend As Button
+    Private btnPreviewHold As Button
+    Private btnPreviewExclude As Button
+    Private btnPreviewRelease As Button
     Private lstPendingSends As ListBox
     Private btnCancelPending As Button
     Private lstRetryQueue As ListBox
@@ -98,6 +104,7 @@ Partial Class Form1
         RefreshProfileCombo()
         RefreshPendingUI()
         RefreshQueueUI()
+        RefreshSendPreviewUI()
 
         Dim delaySetting As String = config.AppSettings.Settings("DelaySeconds")?.Value
         Dim delayValue As Integer = 0
@@ -191,6 +198,33 @@ Partial Class Form1
             .Name = "chkConfirmBeforeSend", .AutoSize = True, .Margin = New Padding(0, 3, 6, 3)}
         Dim previewRow = MakeRow(lblPreview, chkConfirmBeforeSend)
 
+        ' --- 送信前プレビュー一覧 (hub483): 確認モードで保留された画像の確認・送信 ---
+        Dim lblPreviewList As New Label() With {
+            .Name = "lblSendPreviewList", .AutoSize = True, .Margin = New Padding(0, 9, 0, 3)}
+        lstSendPreview = New ListBox() With {
+            .Name = "lstSendPreview", .Dock = DockStyle.Fill,
+            .Height = 90, .Margin = New Padding(0, 3, 6, 0),
+            .DisplayMember = "DisplayText"}
+        AddHandler lstSendPreview.SelectedIndexChanged, AddressOf LstSendPreview_SelectedIndexChanged
+        picSendPreview = New PictureBox() With {
+            .Name = "picSendPreview", .Size = New Size(160, 90),
+            .SizeMode = PictureBoxSizeMode.Zoom,
+            .BorderStyle = BorderStyle.FixedSingle,
+            .Margin = New Padding(0, 3, 6, 3)}
+        btnPreviewSend = MakeButton("btnPreviewSend", AddressOf BtnPreviewSend_Click)
+        btnPreviewHold = MakeButton("btnPreviewHold", AddressOf BtnPreviewHold_Click)
+        btnPreviewExclude = MakeButton("btnPreviewExclude", AddressOf BtnPreviewExclude_Click)
+        btnPreviewRelease = MakeButton("btnPreviewRelease", AddressOf BtnPreviewRelease_Click)
+        Dim previewSide As New TableLayoutPanel() With {
+            .ColumnCount = 1, .Dock = DockStyle.Fill, .Margin = New Padding(0)}
+        previewSide.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        previewSide.Controls.Add(picSendPreview, 0, 0)
+        previewSide.Controls.Add(btnPreviewSend, 0, 1)
+        previewSide.Controls.Add(btnPreviewHold, 0, 2)
+        previewSide.Controls.Add(btnPreviewExclude, 0, 3)
+        previewSide.Controls.Add(btnPreviewRelease, 0, 4)
+        Dim previewListRow = MakeListRow(lstSendPreview, previewSide)
+
         Dim lblPending As New Label() With {
             .Name = "lblPendingTitle", .AutoSize = True, .Margin = New Padding(0, 9, 0, 3)}
         lstPendingSends = New ListBox() With {
@@ -239,7 +273,7 @@ Partial Class Form1
         Dim routeListRow = MakeListRow(lstRoutingRules, btnRouteDelete)
 
         Dim controls As Control() = {lblProfile, profileSelectRow, lblProfileName, profileSaveRow,
-                                     delayRow, previewRow, lblPending, pendingRow,
+                                     delayRow, previewRow, lblPreviewList, previewListRow, lblPending, pendingRow,
                                      lblQueueTitle, lblQueueCount, queueRow,
                                      lblRouting, routeEditRow, routeListRow}
         root.RowCount = controls.Length
@@ -297,6 +331,11 @@ Partial Class Form1
         SetLabelText("lblDelaySeconds", "DelaySecondsLabel")
         SetLabelText("lblSendPreview", "SendPreviewLabel")
         If chkConfirmBeforeSend IsNot Nothing Then chkConfirmBeforeSend.Text = GetLocalizedString("ConfirmBeforeSendCheckBox")
+        SetLabelText("lblSendPreviewList", "SendPreviewListTitle")
+        If btnPreviewSend IsNot Nothing Then btnPreviewSend.Text = GetLocalizedString("SendPreviewSendButton")
+        If btnPreviewHold IsNot Nothing Then btnPreviewHold.Text = GetLocalizedString("SendPreviewHoldButton")
+        If btnPreviewExclude IsNot Nothing Then btnPreviewExclude.Text = GetLocalizedString("SendPreviewExcludeButton")
+        If btnPreviewRelease IsNot Nothing Then btnPreviewRelease.Text = GetLocalizedString("SendPreviewReleaseButton")
         SetLabelText("lblPendingTitle", "PendingSendTitle")
         SetLabelText("lblQueueTitle", "RetryQueueTitle")
         If btnProfileApply IsNot Nothing Then btnProfileApply.Text = GetLocalizedString("ProfileApplyButton")
@@ -351,6 +390,18 @@ Partial Class Form1
         ' 撮影時点のルーティング文脈をここで確定させる (遅延後に現在地で
         ' 判定すると、撮影時と別のインスタンスのルールが適用されうるため)。
         Dim routingContext As RoutingContext = ResolveCurrentRoutingContext()
+        If sendPreviewQueue.RequiresConfirmation Then
+            ' 確認モード (hub483): 送信も遅延スケジュールもせず、撮影時点の
+            ' 文脈ごとプレビューキューへ登録して確認待ちにする。
+            sendPreviewQueue.Add(imagePath, routingContext.WorldName, Nothing,
+                                 routingContext.LocationString, routingContext.InstanceType.ToString())
+            InvokeIfRequired(Sub()
+                                 ListBox1.Items.Add(GetLocalizedString("SendPreviewQueuedMessage") &
+                                     ": " & Path.GetFileName(imagePath))
+                                 RefreshSendPreviewUI()
+                             End Sub)
+            Return
+        End If
         If DelaySeconds > 0 Then
             Dim pending = delayedScheduler.Schedule(imagePath, DelaySeconds, Nothing,
                 routingContext.WorldName, routingContext.LocationString, routingContext.InstanceType)
@@ -447,6 +498,99 @@ Partial Class Form1
             Return VrChatInstanceType.Unknown
         End Try
     End Function
+
+    ' ------------------------------------------------------------------
+    ' 送信前プレビュー UI (hub483)
+    ' ------------------------------------------------------------------
+    Friend Sub RefreshSendPreviewUI()
+        If lstSendPreview Is Nothing Then Return
+        Dim selectedId As String = TryCast(lstSendPreview.SelectedItem, SendPreviewItem)?.Id
+        lstSendPreview.Items.Clear()
+        For Each item In sendPreviewQueue.SnapshotItems()
+            lstSendPreview.Items.Add(item)
+        Next
+        If selectedId IsNot Nothing Then
+            For i As Integer = 0 To lstSendPreview.Items.Count - 1
+                If CType(lstSendPreview.Items(i), SendPreviewItem).Id = selectedId Then
+                    lstSendPreview.SelectedIndex = i
+                    Exit For
+                End If
+            Next
+        End If
+        UpdateSendPreviewThumbnail()
+    End Sub
+
+    Private Sub LstSendPreview_SelectedIndexChanged(sender As Object, e As EventArgs)
+        UpdateSendPreviewThumbnail()
+    End Sub
+
+    ''' <summary>選択中画像のサムネイル。ファイルをロックしない読み方で読み込む。</summary>
+    Private Sub UpdateSendPreviewThumbnail()
+        If picSendPreview Is Nothing Then Return
+        Dim oldImage = picSendPreview.Image
+        picSendPreview.Image = Nothing
+        If oldImage IsNot Nothing Then oldImage.Dispose()
+        Dim item = TryCast(If(lstSendPreview Is Nothing, Nothing, lstSendPreview.SelectedItem), SendPreviewItem)
+        If item Is Nothing OrElse String.IsNullOrEmpty(item.ImagePath) OrElse Not File.Exists(item.ImagePath) Then Return
+        Try
+            Dim bytes = File.ReadAllBytes(item.ImagePath)
+            Using ms As New MemoryStream(bytes)
+                Using loaded = Image.FromStream(ms)
+                    picSendPreview.Image = New Bitmap(loaded)
+                End Using
+            End Using
+        Catch
+            picSendPreview.Image = Nothing
+        End Try
+    End Sub
+
+    Private Function SelectedPreviewItem() As SendPreviewItem
+        If lstSendPreview Is Nothing Then Return Nothing
+        Return TryCast(lstSendPreview.SelectedItem, SendPreviewItem)
+    End Function
+
+    Private Async Sub BtnPreviewSend_Click(sender As Object, e As EventArgs)
+        Dim item = SelectedPreviewItem()
+        If item Is Nothing Then Return
+        If Not sendPreviewQueue.Approve(item.Id) Then
+            RefreshSendPreviewUI()
+            Return
+        End If
+        sendPreviewQueue.RemoveRange(New List(Of SendPreviewItem) From {item})
+        RefreshSendPreviewUI()
+        Dim instanceType As VrChatInstanceType = VrChatInstanceType.Unknown
+        Dim parsed As VrChatInstanceType
+        If Not String.IsNullOrEmpty(item.InstanceTypeName) AndAlso
+           [Enum].TryParse(item.InstanceTypeName, True, parsed) Then
+            instanceType = parsed
+        End If
+        Dim storedContext As New RoutingContext With {
+            .WorldName = item.WorldName,
+            .LocationString = item.LocationString,
+            .InstanceType = instanceType}
+        Await SendImageNowAsync(item.ImagePath, storedContext)
+    End Sub
+
+    Private Sub BtnPreviewHold_Click(sender As Object, e As EventArgs)
+        Dim item = SelectedPreviewItem()
+        If item Is Nothing Then Return
+        sendPreviewQueue.Hold(item.Id)
+        RefreshSendPreviewUI()
+    End Sub
+
+    Private Sub BtnPreviewExclude_Click(sender As Object, e As EventArgs)
+        Dim item = SelectedPreviewItem()
+        If item Is Nothing Then Return
+        sendPreviewQueue.Exclude(item.Id)
+        RefreshSendPreviewUI()
+    End Sub
+
+    Private Sub BtnPreviewRelease_Click(sender As Object, e As EventArgs)
+        Dim item = SelectedPreviewItem()
+        If item Is Nothing Then Return
+        sendPreviewQueue.Release(item.Id)
+        RefreshSendPreviewUI()
+    End Sub
 
     ' ------------------------------------------------------------------
     ' 振り分けルール UI (hub467)

@@ -255,6 +255,24 @@
   <data name="ConfirmBeforeSendCheckBox" xml:space="preserve">
     <value>Review image and world name before sending</value>
   </data>
+  <data name="SendPreviewListTitle" xml:space="preserve">
+    <value>Send preview list</value>
+  </data>
+  <data name="SendPreviewSendButton" xml:space="preserve">
+    <value>Send</value>
+  </data>
+  <data name="SendPreviewHoldButton" xml:space="preserve">
+    <value>Hold</value>
+  </data>
+  <data name="SendPreviewExcludeButton" xml:space="preserve">
+    <value>Exclude</value>
+  </data>
+  <data name="SendPreviewReleaseButton" xml:space="preserve">
+    <value>Release hold</value>
+  </data>
+  <data name="SendPreviewQueuedMessage" xml:space="preserve">
+    <value>Waiting for review (send preview):</value>
+  </data>
   <data name="PendingSendTitle" xml:space="preserve">
     <value>Pending (in grace period)</value>
   </data>
