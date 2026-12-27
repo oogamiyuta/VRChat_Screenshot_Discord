@@ -34,6 +34,7 @@ Module FeatureSelfTests
             TestDelayedRoutingContext()
             TestRoutingPendingQueue(tempRoot)
             TestSendPreviewQueue()
+            TestSentLedger(tempRoot)
         Finally
             Try
                 Directory.Delete(tempRoot, True)
@@ -690,4 +691,33 @@ Module FeatureSelfTests
         queue.Clear()
         Check("全消去できる", queue.Count = 0, "cleared")
     End Sub
+    ' hub343: 送信済み台帳 (ハッシュ+送信時刻) で再起動後の二重投稿を防ぐ
+    Private Sub TestSentLedger(tempRoot As String)
+        Dim ledgerPath As String = Path.Combine(tempRoot, "SentLedger.tsv")
+        Dim imgA As String = Path.Combine(tempRoot, "shot-a.png")
+        Dim imgACopy As String = Path.Combine(tempRoot, "shot-a-copy.png")
+        Dim imgB As String = Path.Combine(tempRoot, "shot-b.png")
+        File.WriteAllBytes(imgA, New Byte() {10, 20, 30, 40, 50})
+        File.Copy(imgA, imgACopy)
+        File.WriteAllBytes(imgB, New Byte() {99, 88, 77})
+
+        Dim ledger As New SentLedger(ledgerPath)
+        Check("台帳: 未送信ファイルは未送信判定", Not ledger.IsAlreadySent(imgA), "before record")
+        Check("台帳: 送信成功を記録できる", ledger.RecordSent(imgA, "Server1"), "record A")
+        Check("台帳: 記録後は送信済み判定", ledger.IsAlreadySent(imgA), "after record")
+        Check("台帳: 同内容・別名ファイルも送信済み判定 (ハッシュ判定)",
+              ledger.IsAlreadySent(imgACopy), "same content, different name")
+        Check("台帳: 同じ送信の再記録は冪等 (追記しない)",
+              Not ledger.RecordSent(imgA, "Server1"), "idempotent")
+        Check("台帳: 別内容ファイルは未送信判定", Not ledger.IsAlreadySent(imgB), "different content")
+        Check("台帳: 台帳ファイルは1行だけ", File.ReadAllLines(ledgerPath).Length = 1,
+              "lines=" & File.ReadAllLines(ledgerPath).Length)
+
+        ' 再起動を模擬: 新しいインスタンスで台帳を読み直しても判定が維持される
+        Dim ledger2 As New SentLedger(ledgerPath)
+        ledger2.Load()
+        Check("台帳: 再起動後も送信済み判定が残る", ledger2.IsAlreadySent(imgA), "after reload")
+        Check("台帳: 読み直し後の件数", ledger2.Count = 1, "count=" & ledger2.Count)
+    End Sub
+
 End Module

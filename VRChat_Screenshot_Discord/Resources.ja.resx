@@ -342,4 +342,7 @@
   <data name="RoutedSendMessage" xml:space="preserve">
     <value>振り分け: {0} 件の送信先へ送信します</value>
   </data>
+  <data name="DuplicateSendSkippedMessage" xml:space="preserve">
+    <value>送信済みのため重複送信をスキップしました</value>
+  </data>
 </root>

@@ -26,6 +26,7 @@
     <Compile Include="..\VRChat_Screenshot_Discord\WebhookRouter.vb" Link="WebhookRouter.vb" />
     <Compile Include="..\VRChat_Screenshot_Discord\FileReadyWaiter.vb" Link="FileReadyWaiter.vb" />
     <Compile Include="..\VRChat_Screenshot_Discord\SendPreviewQueue.vb" Link="SendPreviewQueue.vb" />
+    <Compile Include="..\VRChat_Screenshot_Discord\SentLedger.vb" Link="SentLedger.vb" />
   </ItemGroup>
 
 </Project>

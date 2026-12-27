@@ -20,6 +20,8 @@ Partial Class Form1
     Private ReadOnly delayedScheduler As New DelayedSendScheduler()
     Private ReadOnly routingStore As New RoutingRuleStore(
         Path.Combine(PackageStartup.SettingsFolderPath(), "RoutingRules.json"))
+    Private ReadOnly sentLedger As New SentLedger(
+        Path.Combine(PackageStartup.SettingsFolderPath(), "SentLedger.tsv"))
 
     Private sendControlTabPage As TabPage
     Private sendControlRoot As TableLayoutPanel
@@ -95,6 +97,7 @@ Partial Class Form1
         BuildSendControlTab()
 
         retryQueue.Load()
+        sentLedger.Load()
         routingStore.Load()
         profileStore.Load()
         If profileStore.MigrationNeeded Then
@@ -641,6 +644,11 @@ Partial Class Form1
     ''' (残すと後日の再送で二重投稿になる)。
     ''' </summary>
     Friend Async Function SendWithQueueAsync(context As SendContext) As Task(Of SendResult)
+        ' hub343: 送信済み台帳に同じ内容のファイルがあれば、二重投稿を避けて送らない
+        If IsDuplicateAlreadySent(context) Then
+            Return New SendResult With {.Success = True, .Kind = SendFailureKind.None,
+                                        .Message = "SkippedDuplicateAlreadySent"}
+        End If
         Dim result As SendResult = Await SendToDiscordCoreAsync(context)
         If result.Success Then
             NotifyExternalSendSuccess(context)
@@ -660,9 +668,36 @@ Partial Class Form1
     ''' Pro版の連写送信など、共通キューを通らない送信経路からも呼ぶ。
     ''' </summary>
     Friend Sub NotifyExternalSendSuccess(context As SendContext)
+        RecordSentToLedger(context)
         If retryQueue.RemoveSent(context.ImagePaths, context.WebhookUrl) > 0 Then
             InvokeIfRequired(AddressOf RefreshQueueUI)
         End If
+    End Sub
+
+    ''' <summary>
+    ''' hub343: 送信済み台帳に同じ内容のファイルがあれば True を返し、
+    ''' スキップ理由をログへ残す (再起動・監視再開後の二重投稿防止)。
+    ''' </summary>
+    Private Function IsDuplicateAlreadySent(context As SendContext) As Boolean
+        If context Is Nothing OrElse context.ImagePaths Is Nothing OrElse
+           context.ImagePaths.Count = 0 Then Return False
+        Dim imagePath As String = context.ImagePaths(0)
+        If Not sentLedger.IsAlreadySent(imagePath) Then Return False
+        InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("DuplicateSendSkippedMessage") &
+            ": " & Path.GetFileName(imagePath) & " (" & context.ServerName & ")"))
+        Return True
+    End Function
+
+    ''' <summary>hub343: 送信成功を台帳へ記録する (同じハッシュは1回だけ)。</summary>
+    Private Sub RecordSentToLedger(context As SendContext)
+        If context Is Nothing Then Return
+        Try
+            For Each imagePath In context.ImagePaths
+                sentLedger.RecordSent(imagePath, context.ServerName)
+            Next
+        Catch
+            ' 台帳記録の失敗で送信結果を変えない
+        End Try
     End Sub
 
     Private Sub EnqueueFailure(imagePath As String, worldName As String,
@@ -839,8 +874,14 @@ Partial Class Form1
             .CaptureTime = File.GetCreationTime(item.ImagePath)}
         context.ImagePaths.Add(item.ImagePath)
 
+        ' hub343: 再送でも台帳を確認し、送信済みなら送らずに項目を閉じる
+        If IsDuplicateAlreadySent(context) Then
+            retryQueue.MarkSuccess(item)
+            Return
+        End If
         Dim result As SendResult = Await SendToDiscordCoreAsync(context)
         If result.Success Then
+            RecordSentToLedger(context)
             retryQueue.MarkSuccess(item)
         Else
             retryQueue.MarkFailure(item, result)
