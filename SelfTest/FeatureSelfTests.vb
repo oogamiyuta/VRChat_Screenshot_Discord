@@ -74,6 +74,16 @@ Module FeatureSelfTests
         Dim masked As String = WebhookSecretProtector.MaskForDisplay(SampleWebhook)
         Check("マスク表示は末尾4文字のみ",
               masked = "********nXYZ" AndAlso Not masked.Contains("SECRET"), masked)
+        ' hub351: 暗号化済みの値もマスク表示は末尾4文字のみで、平文は出ない
+        Check("hub351 暗号文のマスク表示も末尾4文字のみ",
+              WebhookSecretProtector.MaskForDisplay(protectedValue) = "********nXYZ",
+              WebhookSecretProtector.MaskForDisplay(protectedValue))
+        Check("hub351 空文字は暗号化せず空のまま",
+              WebhookSecretProtector.Protect(String.Empty) = String.Empty AndAlso
+              WebhookSecretProtector.Unprotect(String.Empty) = String.Empty, "empty roundtrip")
+        Check("hub351 平文は次回保存で暗号化へ移行できる",
+              WebhookSecretProtector.IsProtected(WebhookSecretProtector.Protect(SampleWebhook)) AndAlso
+              Not WebhookSecretProtector.IsProtected(SampleWebhook), "migration protect")
         Check("同一性ハッシュは安定しURLを含まない",
               WebhookSecretProtector.IdentityHash(SampleWebhook) =
               WebhookSecretProtector.IdentityHash(SampleWebhook) AndAlso

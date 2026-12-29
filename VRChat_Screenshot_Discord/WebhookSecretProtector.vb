@@ -4,8 +4,9 @@ Imports System.Security.Cryptography
 Imports System.Text
 
 ''' <summary>
-''' Webhook URL を Windows DPAPI (CryptProtectData, 現在のユーザー範囲) で
-''' 暗号化して保存するためのヘルパー (decision25)。
+''' Webhook URL を Windows DPAPI (System.Security.Cryptography.ProtectedData,
+''' DataProtectionScope.CurrentUser) で暗号化して保存するためのヘルパー
+''' (decision25 / hub351)。
 '''
 ''' 保存形式: "dpapi:v1:" + Base64(暗号文)
 ''' - Protect は冪等 (既に暗号化済みの値はそのまま返す)。
@@ -135,6 +136,23 @@ Public Module WebhookSecretProtector
     End Function
 
     Private Function CryptTransform(input As Byte(), protect As Boolean) As Byte()
+        ' hub351: 標準の ProtectedData (DPAPI, CurrentUser) を正規の経路にする。
+        ' 復号時は旧実装 (CryptProtectData P/Invoke, 説明文付き) で作られた
+        ' 暗号文も読めるよう、失敗したら旧経路へフォールバックする。
+        Try
+            If protect Then
+                Return ProtectedData.Protect(input, Nothing, DataProtectionScope.CurrentUser)
+            Else
+                Return ProtectedData.Unprotect(input, Nothing, DataProtectionScope.CurrentUser)
+            End If
+        Catch ex As CryptographicException
+            If protect Then Throw
+            Return LegacyCryptTransform(input, protect:=False)
+        End Try
+    End Function
+
+    ''' <summary>旧実装互換用の CryptProtectData/CryptUnprotectData 経路。</summary>
+    Private Function LegacyCryptTransform(input As Byte(), protect As Boolean) As Byte()
         Dim inBlob As New DataBlob With {
             .cbData = input.Length,
             .pbData = Marshal.AllocHGlobal(Math.Max(input.Length, 1))
