@@ -342,4 +342,7 @@
   <data name="RoutedSendMessage" xml:space="preserve">
     <value>Routing: sending to {0} destination(s)</value>
   </data>
+  <data name="DuplicateSendSkippedMessage" xml:space="preserve">
+    <value>Skipped duplicate send (already sent)</value>
+  </data>
 </root>

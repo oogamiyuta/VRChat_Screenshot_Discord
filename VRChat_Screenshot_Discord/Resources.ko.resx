@@ -342,4 +342,7 @@
   <data name="RoutedSendMessage" xml:space="preserve">
     <value>분배: {0}개의 전송 대상으로 보냅니다</value>
   </data>
+  <data name="DuplicateSendSkippedMessage" xml:space="preserve">
+    <value>이미 전송한 파일이라 중복 전송을 건너뛰었습니다</value>
+  </data>
 </root>
