@@ -651,37 +651,59 @@ Public Class Form1
                 InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("ImageCompressedMessage") & ": " & conversionLog))
             End If
 
-            Dim boundary As String = "----WebKitFormBoundary" & DateTime.Now.Ticks.ToString("x")
-            Using multipartContent = New MultipartFormDataContent(boundary)
-                multipartContent.Add(
-                    New StringContent(JsonConvert.SerializeObject(payload), Encoding.UTF8, "application/json"),
-                    "payload_json")
-                Dim fileContent As New ByteArrayContent(prepared.Bytes)
-                fileContent.Headers.ContentType =
-                    New System.Net.Http.Headers.MediaTypeHeaderValue(prepared.ContentType)
-                multipartContent.Add(fileContent, "file", prepared.FileName)
+            Dim requestUrl As String = context.WebhookUrl
+            Dim separator As String = If(requestUrl.Contains("?"), "&", "?")
+            If Not String.IsNullOrEmpty(context.ThreadId) Then
+                requestUrl &= separator & "thread_id=" & Uri.EscapeDataString(context.ThreadId)
+                separator = "&"
+            End If
+            If Not String.IsNullOrEmpty(context.ThreadName) OrElse Not String.IsNullOrEmpty(context.ThreadId) Then
+                ' スレッドIDを応答から取得するため wait=true で送る
+                requestUrl &= separator & "wait=true"
+            End If
 
-                Dim requestUrl As String = context.WebhookUrl
-                Dim separator As String = If(requestUrl.Contains("?"), "&", "?")
-                If Not String.IsNullOrEmpty(context.ThreadId) Then
-                    requestUrl &= separator & "thread_id=" & Uri.EscapeDataString(context.ThreadId)
-                    separator = "&"
-                End If
-                If Not String.IsNullOrEmpty(context.ThreadName) OrElse Not String.IsNullOrEmpty(context.ThreadId) Then
-                    ' スレッドIDを応答から取得するため wait=true で送る
-                    requestUrl &= separator & "wait=true"
-                End If
+            ' hub369: 送信は通常1回。失敗は HTTP ステータス別に理由を表示し、
+            ' 429 (レート制限) のときだけ、Retry-After ヘッダー (無ければ応答ボディの
+            ' retry_after、どちらも無ければ既定待機) を守って1回だけ自動再送する。
+            ' 401/404 等の恒常的エラーは再送しない (DiscordSendRetryPolicy)。
+            ' 送信ごとに MultipartFormDataContent を作り直す (送信済みの内容は再利用できないため)。
+            Dim attempt As Integer = 0
+            Dim sendCompleted As Boolean = False
+            While Not sendCompleted
+                attempt += 1
+                Dim boundary As String = "----WebKitFormBoundary" & DateTime.Now.Ticks.ToString("x") & attempt.ToString()
+                Using multipartContent = New MultipartFormDataContent(boundary)
+                    multipartContent.Add(
+                        New StringContent(JsonConvert.SerializeObject(payload), Encoding.UTF8, "application/json"),
+                        "payload_json")
+                    Dim fileContent As New ByteArrayContent(prepared.Bytes)
+                    fileContent.Headers.ContentType =
+                        New System.Net.Http.Headers.MediaTypeHeaderValue(prepared.ContentType)
+                    multipartContent.Add(fileContent, "file", prepared.FileName)
 
-                Dim response = Await httpClient.PostAsync(requestUrl, multipartContent)
-                Dim responseBody As String = Await response.Content.ReadAsStringAsync()
-                If response.IsSuccessStatusCode Then
-                    InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("DiscordSendSuccessMessage") & ": " & context.ServerName & " - " & context.WorldName))
-                    result = SendResult.Ok(CInt(response.StatusCode), responseBody)
-                Else
-                    InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("DiscordSendFailureMessage") & ": " & context.ServerName & " - " & response.StatusCode))
-                    result = SendResult.FromHttpStatus(response.StatusCode, responseBody)
-                End If
-            End Using
+                    Dim response = Await httpClient.PostAsync(requestUrl, multipartContent)
+                    Dim responseBody As String = Await response.Content.ReadAsStringAsync()
+                    If response.IsSuccessStatusCode Then
+                        InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("DiscordSendSuccessMessage") & ": " & context.ServerName & " - " & context.WorldName))
+                        result = SendResult.Ok(CInt(response.StatusCode), responseBody)
+                        sendCompleted = True
+                    Else
+                        Dim failureText As String = DiscordSendRetryPolicy.FormatFailure(CInt(response.StatusCode), responseBody)
+                        InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("DiscordSendFailureMessage") & ": " & context.ServerName & " - " & failureText))
+                        result = SendResult.FromHttpStatus(response.StatusCode, responseBody)
+                        result.Message = failureText
+                        If DiscordSendRetryPolicy.ShouldAutoRetry(response.StatusCode) AndAlso
+                           attempt <= DiscordSendRetryPolicy.MaxAutoRetries Then
+                            Dim retryDelay As TimeSpan = DiscordSendRetryPolicy.ResolveRetryDelay(response.Headers.RetryAfter, responseBody)
+                            Dim retryNotice As String = "Discord 429: " & retryDelay.TotalSeconds.ToString("0.##") & "秒待って自動再送します (1回のみ)"
+                            InvokeIfRequired(Sub() ListBox1.Items.Add(retryNotice))
+                            Await Task.Delay(retryDelay)
+                        Else
+                            sendCompleted = True
+                        End If
+                    End If
+                End Using
+            End While
         Catch ex As Exception
             InvokeIfRequired(Sub() ListBox1.Items.Add(GetLocalizedString("DiscordSendErrorMessage") & ": " & context.ServerName & " - " & ex.Message))
             result = SendResult.FromException(ex)

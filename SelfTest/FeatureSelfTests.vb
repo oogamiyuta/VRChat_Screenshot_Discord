@@ -22,6 +22,7 @@ Module FeatureSelfTests
         Try
             TestSecretProtector()
             TestClassification()
+            TestDiscordSendRetryPolicy()
             TestRetryQueue(tempRoot)
             TestDelayedScheduler()
             TestProfileStore(tempRoot)
@@ -111,6 +112,53 @@ Module FeatureSelfTests
               SendResult.ClassifyException(New HttpRequestException("lost",
                   New SocketException(CInt(SocketError.ConnectionReset)))) = SendFailureKind.NeedsConfirmation,
               "conn reset")
+    End Sub
+
+    ' hub369: 失敗理由のステータス別表示と、429 のときだけの1回再送ポリシー
+    Private Sub TestDiscordSendRetryPolicy()
+        Check("hub369 自動再送は429のみ",
+              DiscordSendRetryPolicy.ShouldAutoRetry(HttpStatusCode.TooManyRequests) AndAlso
+              Not DiscordSendRetryPolicy.ShouldAutoRetry(HttpStatusCode.Unauthorized) AndAlso
+              Not DiscordSendRetryPolicy.ShouldAutoRetry(HttpStatusCode.NotFound) AndAlso
+              Not DiscordSendRetryPolicy.ShouldAutoRetry(HttpStatusCode.InternalServerError),
+              "429 only")
+        Check("hub369 自動再送は最大1回",
+              DiscordSendRetryPolicy.MaxAutoRetries = 1, "max=" & DiscordSendRetryPolicy.MaxAutoRetries)
+        Check("hub369 401の理由は認証エラー",
+              DiscordSendRetryPolicy.DescribeFailure(401).Contains("認証"), DiscordSendRetryPolicy.DescribeFailure(401))
+        Check("hub369 404の理由は送信先なし",
+              DiscordSendRetryPolicy.DescribeFailure(404).Contains("見つかりません"), DiscordSendRetryPolicy.DescribeFailure(404))
+        Check("hub369 429の理由はレート制限",
+              DiscordSendRetryPolicy.DescribeFailure(429).Contains("レート制限"), DiscordSendRetryPolicy.DescribeFailure(429))
+        Check("hub369 500の理由はサーバーエラー",
+              DiscordSendRetryPolicy.DescribeFailure(500).Contains("サーバーエラー"), DiscordSendRetryPolicy.DescribeFailure(500))
+        Check("hub369 表示にはステータスとDiscordメッセージを含む",
+              DiscordSendRetryPolicy.FormatFailure(429, "{""message"":""You are being rate limited."",""retry_after"":2}") =
+              "HTTP 429: " & DiscordSendRetryPolicy.DescribeFailure(429) & " (Discord: You are being rate limited.)",
+              DiscordSendRetryPolicy.FormatFailure(429, "{""message"":""You are being rate limited."",""retry_after"":2}"))
+        Dim headerDelay = DiscordSendRetryPolicy.ResolveRetryDelay(
+            New System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(7)), "{""retry_after"":2}")
+        Check("hub369 Retry-Afterヘッダーが最優先",
+              headerDelay = TimeSpan.FromSeconds(7), "delay=" & headerDelay.TotalSeconds)
+        Dim bodyDelay = DiscordSendRetryPolicy.ResolveRetryDelay(
+            Nothing, "{""message"":""rate limited"",""retry_after"":2.5}")
+        Check("hub369 ヘッダー無しではボディのretry_afterを使う",
+              bodyDelay = TimeSpan.FromSeconds(2.5), "delay=" & bodyDelay.TotalSeconds)
+        Dim defaultDelay = DiscordSendRetryPolicy.ResolveRetryDelay(Nothing, "")
+        Check("hub369 どちらも無ければ既定待機",
+              defaultDelay = DiscordSendRetryPolicy.DefaultRetryDelay, "delay=" & defaultDelay.TotalSeconds)
+        Dim now As New DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero)
+        Dim dateDelay = DiscordSendRetryPolicy.ResolveRetryDelay(
+            New System.Net.Http.Headers.RetryConditionHeaderValue(now.AddSeconds(30)), "", now)
+        Check("hub369 Retry-After日時指定も守る",
+              dateDelay = TimeSpan.FromSeconds(30), "delay=" & dateDelay.TotalSeconds)
+        Dim cappedDelay = DiscordSendRetryPolicy.ResolveRetryDelay(
+            New System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromHours(2)), "")
+        Check("hub369 異常に長い待機は上限で丸める",
+              cappedDelay = DiscordSendRetryPolicy.MaxRetryDelay, "delay=" & cappedDelay.TotalSeconds)
+        Check("hub369 壊れたボディは既定待機へ落とす",
+              DiscordSendRetryPolicy.ResolveRetryDelay(Nothing, "not json") = DiscordSendRetryPolicy.DefaultRetryDelay,
+              "fallback")
     End Sub
 
     Private Sub TestRetryQueue(tempRoot As String)
