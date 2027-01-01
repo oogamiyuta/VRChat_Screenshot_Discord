@@ -21,6 +21,7 @@
     <Compile Include="..\VRChat_Screenshot_Discord\DiscordHttpClientFactory.vb" Link="DiscordHttpClientFactory.vb" />
     <Compile Include="..\VRChat_Screenshot_Discord\WebhookSecretProtector.vb" Link="WebhookSecretProtector.vb" />
     <Compile Include="..\VRChat_Screenshot_Discord\SendOutcome.vb" Link="SendOutcome.vb" />
+    <Compile Include="..\VRChat_Screenshot_Discord\DiscordSendRetryPolicy.vb" Link="DiscordSendRetryPolicy.vb" />
     <Compile Include="..\VRChat_Screenshot_Discord\PersistentRetryQueue.vb" Link="PersistentRetryQueue.vb" />
     <Compile Include="..\VRChat_Screenshot_Discord\DiscordImagePreparer.vb" Link="DiscordImagePreparer.vb" />
     <Compile Include="..\VRChat_Screenshot_Discord\DelayedSendScheduler.vb" Link="DelayedSendScheduler.vb" />
